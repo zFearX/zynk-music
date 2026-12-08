@@ -1,0 +1,13 @@
+{
+  "name": "zynk-music-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Lightweight unified search & official YouTube embed proxy for Zynk Music",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
