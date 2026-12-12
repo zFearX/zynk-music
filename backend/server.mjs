@@ -456,7 +456,7 @@ async function fetchTrendingStudioTracks() {
 async function fetchYouTubeVideoDetails(videoIds) {
   if (!YOUTUBE_API_KEY || videoIds.length === 0) return new Map();
   const url = new URL('https://www.googleapis.com/youtube/v3/videos');
-  url.searchParams.set('part', 'status,contentDetails');
+  url.searchParams.set('part', 'status,contentDetails,statistics');
   url.searchParams.set('id', videoIds.join(','));
   url.searchParams.set('key', YOUTUBE_API_KEY);
 
@@ -471,6 +471,7 @@ async function fetchYouTubeVideoDetails(videoIds) {
     map.set(item.id, {
       embeddable: item?.status?.embeddable !== false && regionOk,
       durationMs: parseIsoDurationMs(item?.contentDetails?.duration || ''),
+      viewCount: Number(item?.statistics?.viewCount || 0),
     });
   }
   return map;
@@ -519,6 +520,7 @@ async function searchYouTube(query, limit = 10) {
       artist: decodeHtmlEntities(snippet.channelTitle || 'YouTube'),
       album: 'YouTube Music',
       durationMs: detail?.durationMs || 210000,
+      viewCount: detail?.viewCount || 0,
       source: 'youtube',
       sourceUri: `youtube:video:${videoId}`,
       artworkUrl,
@@ -527,6 +529,51 @@ async function searchYouTube(query, limit = 10) {
     if (result.length >= limit) break;
   }
   return result;
+}
+
+const STOP_WORDS = new Set([
+  'de', 'do', 'da', 'dos', 'das', 'em', 'no', 'na', 'nos', 'nas',
+  'com', 'sem', 'por', 'pra', 'para', 'que', 'uma', 'uns', 'umas',
+  'the', 'and', 'for', 'you', 'with', 'from', 'this', 'that',
+]);
+
+function extractSequelNumbers(raw = '', artistToIgnore = '') {
+  let s = String(raw || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  // Strip artist name first so numbered artist names (e.g. "7 Minutoz", "5 a Seco")
+  // never trigger false sequel numbers.
+  if (artistToIgnore) {
+    const normArt = normalizeText(artistToIgnore);
+    if (normArt.length >= 2) {
+      s = s.replace(normArt, ' ');
+    }
+  }
+
+  const nums = new Set();
+  // Match explicit sequel patterns: "2.0", "3.0", "pt 2", "parte 3", "vol 2", "vol. 4", "#2"
+  const explicitRe =
+    /(?:^|[\s\-(])(?:(?:pt|parte|vol|volume|cap|ep|edicao)\.?\s*([2-9]|1[0-9])|#([2-9]|1[0-9])|([2-9]|1[0-9])\.0)\b/g;
+  let m;
+  while ((m = explicitRe.exec(s)) !== null) {
+    const n = m[1] || m[2] || m[3];
+    if (n) nums.add(n);
+  }
+
+  // Match trailing sequel numbers AFTER words (e.g. "resenha do arrocha 3", "poesia acustica 14")
+  // Note: requires a preceding letter word so titles STARTING with a number ("3 Dias Virado")
+  // are NOT falsely flagged as sequels!
+  const cleanNoParen = s.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ');
+  const trailingRe = /[a-z]{2,}\s+([2-9]|1[0-9])(?:\s|$|[-–—|'"\)\]])/g;
+  while ((m = trailingRe.exec(cleanNoParen)) !== null) {
+    nums.add(m[1]);
+  }
+  if (/\bii\b/.test(cleanNoParen)) nums.add('2');
+  if (/\biii\b/.test(cleanNoParen)) nums.add('3');
+  if (/\biv\b/.test(cleanNoParen)) nums.add('4');
+  return nums;
 }
 
 function stripTitleEditionNoise(title = '') {
@@ -560,6 +607,13 @@ async function resolveYouTubeCandidates(title, artist, album = '', durationMs = 
 
   const normCleanTitle = normalizeText(cleanTitleForQuery);
   const titleWords = normCleanTitle.split(' ').filter((w) => w.length >= 2);
+  const distinctiveTitleWords = titleWords.filter(
+    (w) => w.length >= 3 && !STOP_WORDS.has(w),
+  );
+  const primaryArtistNorm = normalizeText(
+    artist.split(/[,;&]|\bfeat\.?\b|\bft\.?\b|\bpart\.?\b/i)[0] || artist,
+  );
+  const artistTokens = primaryArtistNorm.split(' ').filter((w) => w.length >= 2);
 
   const filterTitleMatched = (list) =>
     list.filter((t) => {
@@ -568,8 +622,14 @@ async function resolveYouTubeCandidates(title, artist, album = '', durationMs = 
       if (normCleanTitle && vTitle.includes(normCleanTitle)) return true;
       if (normTitle && vTitle.includes(normTitle)) return true;
       if (titleWords.length === 0) return false;
-      const matchedWords = titleWords.filter((w) => vTitle.includes(w)).length;
-      return matchedWords / titleWords.length >= 0.7;
+      const allMatched = titleWords.filter((w) => vTitle.includes(w)).length;
+      if (distinctiveTitleWords.length > 0) {
+        const distMatched = distinctiveTitleWords.filter((w) =>
+          vTitle.includes(w),
+        ).length;
+        if (distMatched / distinctiveTitleWords.length < 0.8) return false;
+      }
+      return allMatched / titleWords.length >= 0.72;
     });
 
   let titleMatchedResults = filterTitleMatched(results);
@@ -604,10 +664,30 @@ async function resolveYouTubeCandidates(title, artist, album = '', durationMs = 
     'slowed',
     'reverb',
     'sped up',
+    'spedup',
+    'speed up',
+    'speedup',
+    'acelerado',
+    'acelerada',
+    'grave',
+    'com grave',
+    'grave forte',
+    'estourado',
+    'estourada',
+    'bass boosted',
+    'bass boost',
+    'mega funk',
+    'megafunk',
+    'mashup',
     'nightcore',
+    'chipmunk',
     'karaoke',
     'instrumental',
     'playback',
+    'acapella',
+    'a capella',
+    'sem voz',
+    'so voz',
     'parodia',
     'tributo',
     'reaction',
@@ -616,7 +696,10 @@ async function resolveYouTubeCandidates(title, artist, album = '', durationMs = 
     'cifra',
     'violao',
     'piano version',
+    '8d',
     '8d audio',
+    'lofi',
+    'lo fi',
     'versao',
     'shorts',
     'teaser',
@@ -624,6 +707,30 @@ async function resolveYouTubeCandidates(title, artist, album = '', durationMs = 
     'preview',
     'status whatsapp',
     'status para whatsapp',
+    'tiktok',
+    'tik tok',
+    'drum cam',
+    'guitar cover',
+    'bass cover',
+    'rock in rio',
+    'lollapalooza',
+    'nao usado',
+    'sem corte',
+    'album completo',
+    'full album',
+    'pot pourri',
+    'medley',
+    'compilado',
+    'coletanea',
+    'show completo',
+    'dvd completo',
+    'as melhores',
+    '1 hora',
+    '1 hour',
+    '10 horas',
+    '10 hours',
+    'extended',
+    'loop',
   ];
 
   // HARD GATE 2: Filter out YouTube Shorts (<75s for normal songs) & full albums/DVDs (>2.2x duration)
@@ -639,37 +746,91 @@ async function resolveYouTubeCandidates(title, artist, album = '', durationMs = 
     return true;
   });
 
-  // Never fall back to title-mismatched videos; if every valid video is blocked
-  // or unavailable, return [] so the player falls back to the exact studio preview!
-  const pool = filteredResults.length > 0 ? filteredResults : titleMatchedResults;
+  const reqSequels = extractSequelNumbers(title, artist);
+
+  // HARD GATE 3: Never play a sequel (e.g. "Resenha do Arrocha 3.0") when the
+  // user requested the original (no sequel number), and vice-versa!
+  const sequelSafeResults = filteredResults.filter((t) => {
+    const vSequels = extractSequelNumbers(t.title, artist);
+    if (reqSequels.size === 0) {
+      return vSequels.size === 0;
+    }
+    for (const n of reqSequels) {
+      if (vSequels.has(n)) return true;
+    }
+    return false;
+  });
+
+  const postSequelPool =
+    sequelSafeResults.length > 0
+      ? sequelSafeResults
+      : (filteredResults.length > 0 ? filteredResults : titleMatchedResults);
+
+  // HARD GATE 4: Prefer videos that explicitly match the requested artist (title
+  // or channel) so a 100M-view song by a DIFFERENT artist with the same title
+  // can NEVER hijack playback!
+  const artistMatchedPool = postSequelPool.filter((t) => {
+    if (!primaryArtistNorm) return true;
+    const vTitle = normalizeText(t.title);
+    const vChannel = normalizeText(t.artist);
+    if (vTitle.includes(primaryArtistNorm) || vChannel.includes(primaryArtistNorm)) {
+      return true;
+    }
+    if (artistTokens.length > 0) {
+      const matched = artistTokens.filter(
+        (tok) => vTitle.includes(tok) || vChannel.includes(tok),
+      ).length;
+      return matched / artistTokens.length >= 0.65;
+    }
+    return false;
+  });
+
+  const pool =
+    artistMatchedPool.length > 0 ? artistMatchedPool : postSequelPool;
 
   const scored = pool.map((t, index) => {
     const vTitle = normalizeText(t.title);
     const vChannel = normalizeText(t.artist);
     let score = 10 - index;
 
-    const artistTokens = normArtist.split(' ').filter((w) => w.length >= 3);
+    // Real popularity signal prevents low-view fake/troll reuploads (e.g. wrong
+    // song uploaded with a popular title) from beating official millions-view uploads!
+    const views = Number(t.viewCount || 0);
+    if (views >= 10000000) score += 28;
+    else if (views >= 1000000) score += 22;
+    else if (views >= 100000) score += 14;
+    else if (views >= 10000) score += 6;
+    else if (views > 0 && views < 2500) score -= 14;
+
+    // Extra sequel mismatch penalty in case pool fell back
+    const vSequels = extractSequelNumbers(t.title, artist);
+    if (reqSequels.size === 0 && vSequels.size > 0) {
+      score -= 65;
+    } else if (reqSequels.size > 0) {
+      const hasReq = [...reqSequels].some((n) => vSequels.has(n));
+      score += hasReq ? 22 : -55;
+    }
+
     const channelHasArtist =
-      normArtist.length > 0 &&
-      (vChannel.includes(normArtist) ||
+      primaryArtistNorm.length > 0 &&
+      (vChannel.includes(primaryArtistNorm) ||
         (artistTokens.length > 0 &&
           artistTokens.every((tok) => vChannel.includes(tok))));
 
     if (channelHasArtist) {
-      score += 22;
-      if (vChannel.includes('topic')) score += 8;
+      score += 24;
+      if (vChannel.includes('topic') || vChannel.includes('vevo')) score += 10;
     }
 
-    if (normArtist && vTitle.startsWith(normArtist)) {
+    if (primaryArtistNorm && vTitle.startsWith(primaryArtistNorm)) {
       score += 14;
-    } else if (normArtist && vTitle.includes(normArtist)) {
-      score += 8;
-    } else if (!channelHasArtist && normArtist) {
-      // Neither video title nor channel mentions the requested artist (likely another singer's version)
+    } else if (primaryArtistNorm && vTitle.includes(primaryArtistNorm)) {
+      score += 10;
+    } else if (!channelHasArtist && primaryArtistNorm) {
       const anyArtistToken =
         artistTokens.length > 0 &&
         artistTokens.some((tok) => vTitle.includes(tok) || vChannel.includes(tok));
-      score -= anyArtistToken ? 6 : 28;
+      score -= anyArtistToken ? 12 : 60;
     }
 
     if (normTitle && vTitle.includes(normTitle)) {
@@ -707,13 +868,15 @@ async function resolveYouTubeCandidates(title, artist, album = '', durationMs = 
     // Strict duration alignment ensures full original track beats Shorts/teasers/DVDs
     if (durationMs > 30000 && t.durationMs > 0) {
       const diffSec = Math.abs(t.durationMs - durationMs) / 1000;
+      const isOfficialClipIntro =
+        channelHasArtist && t.durationMs > durationMs && diffSec <= 75;
       if (diffSec <= 10) {
         score += 24;
       } else if (diffSec <= 22) {
         score += 14;
-      } else if (diffSec <= 38) {
+      } else if (diffSec <= 38 || isOfficialClipIntro) {
         score += 4;
-      } else if (diffSec > 90) {
+      } else if (diffSec > 95) {
         score -= 48;
       } else if (diffSec > 45) {
         score -= 26;
@@ -730,9 +893,14 @@ async function resolveYouTubeCandidates(title, artist, album = '', durationMs = 
       score -= 14;
     }
 
+    const paddedVTitle = ` ${vTitle} `;
+    const paddedNormTitle = ` ${normTitle} `;
     for (const mod of unwantedModifiers) {
-      if (vTitle.includes(mod) && !normTitle.includes(mod)) {
-        score -= 24;
+      if (
+        paddedVTitle.includes(` ${mod} `) &&
+        !paddedNormTitle.includes(` ${mod} `)
+      ) {
+        score -= 48;
       }
     }
 
@@ -1077,6 +1245,7 @@ async function importYouTubePlaylist(playlistId) {
       artist: cleanArtist,
       album: decodeHtmlEntities(plSnippet.title || 'YouTube Playlist'),
       durationMs: detail?.durationMs || 210000,
+      viewCount: detail?.viewCount || 0,
       source: 'youtube',
       sourceUri: `youtube:video:${videoId}`,
       artworkUrl,

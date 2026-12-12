@@ -42,6 +42,14 @@ if (-not $SkipWindows) {
 
 if (-not $SkipAndroid) {
     Write-Host "`n[2/2] Compilando Zynk Music para Android (.apk)..." -ForegroundColor Yellow
+    # AGP 9.x compatibility patch for flutter_inappwebview_android if needed
+    $inappGradle = Get-ChildItem "$env:LOCALAPPDATA\Pub\Cache\hosted\pub.dev\flutter_inappwebview_android-*\android\build.gradle" -ErrorAction SilentlyContinue
+    foreach ($f in $inappGradle) {
+        $txt = Get-Content $f.FullName -Raw
+        if ($txt -match "proguard-android\.txt") {
+            $txt.Replace("proguard-android.txt", "proguard-android-optimize.txt") | Set-Content $f.FullName -NoNewline
+        }
+    }
     flutter build apk --release --dart-define="ZYNK_BACKEND_URL=$CleanUrl"
     if ($LASTEXITCODE -ne 0) { throw "Falha no build Android." }
 
