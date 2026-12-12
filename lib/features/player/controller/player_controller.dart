@@ -9,6 +9,7 @@ import '../../../core/models/music_source.dart';
 import '../../../core/models/play_event.dart';
 import '../../../core/models/track.dart';
 import '../../../services/audio/audio_engine.dart';
+import '../../../services/discord/discord_rpc_service.dart';
 import '../../../services/sources/zynk_backend_service.dart';
 import '../../recap/controller/recap_controller.dart';
 
@@ -177,17 +178,55 @@ class PlayerController extends Notifier<PlayerState> {
   int _endedGenerationHandled = -1;
   bool _isFetchingRadio = false;
   final Map<String, List<String>> _resolvedCache = {};
+  String? _rpcTrackId;
+  bool _rpcPlaying = false;
+  int _rpcDurationSec = 0;
+  int _rpcSyncedPosMs = 0;
+  DateTime _rpcSyncedAt = DateTime.now();
 
   @override
   PlayerState build() {
     _bindListeners();
+    listenSelf(_syncDiscordPresence);
     ref.onDispose(() {
+      DiscordRpcService.instance.dispose();
       for (final sub in _subs) {
         sub.cancel();
       }
       _subs.clear();
     });
     return const PlayerState();
+  }
+
+  void _syncDiscordPresence(PlayerState? prev, PlayerState next) {
+    final track = next.currentTrack;
+    final trackChanged = track?.id != _rpcTrackId;
+    final playingChanged = next.isPlaying != _rpcPlaying;
+    final durSec = next.duration.inSeconds;
+    final durChanged = (durSec - _rpcDurationSec).abs() >= 2 && durSec > 0;
+
+    final elapsedSinceSync = DateTime.now().difference(_rpcSyncedAt).inMilliseconds;
+    final expectedPosMs =
+        _rpcPlaying ? (_rpcSyncedPosMs + elapsedSinceSync) : _rpcSyncedPosMs;
+    final seeked = next.isPlaying &&
+        (next.position.inMilliseconds - expectedPosMs).abs() > 3000;
+    final periodicRefresh =
+        next.isPlaying && elapsedSinceSync > 20000;
+
+    if (trackChanged || playingChanged || durChanged || seeked || periodicRefresh) {
+      _rpcTrackId = track?.id;
+      _rpcPlaying = next.isPlaying;
+      _rpcDurationSec = durSec;
+      _rpcSyncedPosMs = next.position.inMilliseconds;
+      _rpcSyncedAt = DateTime.now();
+
+      DiscordRpcService.instance.updatePresence(
+        track: track,
+        isPlaying: next.isPlaying,
+        position: next.position,
+        duration: next.duration,
+      );
+    }
   }
 
   ZynkAudioEngine get _engine => ref.read(audioEngineProvider);
