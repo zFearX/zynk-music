@@ -1368,6 +1368,65 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
 
   try {
+    if (url.pathname === '/' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(`<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Zynk Music</title>
+  <style>
+    body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; background:#080B12; color:#F8FAFC; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; padding:24px; }
+    .box { max-width:560px; background:#101624; border:1px solid rgba(255,255,255,0.1); border-radius:24px; padding:36px; text-align:center; }
+    h1 { font-size:28px; margin:0 0 12px; color:#00E5FF; }
+    p { color:#94A3B8; line-height:1.6; margin:0 0 18px; }
+    a { color:#00E5FF; text-decoration:none; font-weight:600; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1>Zynk Music</h1>
+    <p>Aplicativo pessoal de música para Windows e Android com playlists, letras sincronizadas, Recap e Zynk Jam em grupo.</p>
+    <p><a href="/privacy">Política de Privacidade</a></p>
+  </div>
+</body>
+</html>`);
+      return;
+    }
+
+    if (url.pathname === '/privacy' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(`<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Política de Privacidade — Zynk Music</title>
+  <style>
+    body { margin:0; background:#080B12; color:#E2E8F0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; padding:36px 20px; line-height:1.65; }
+    .wrap { max-width:700px; margin:0 auto; background:#101624; border:1px solid rgba(255,255,255,0.1); border-radius:20px; padding:32px; }
+    h1 { color:#00E5FF; margin-top:0; }
+    h2 { color:#F8FAFC; font-size:18px; margin-top:24px; }
+    p { color:#94A3B8; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Política de Privacidade — Zynk Music</h1>
+    <p>O Zynk Music é um aplicativo de música de uso pessoal e entre amigos.</p>
+    <h2>1. Dados coletados no Login com Google</h2>
+    <p>Ao entrar com sua conta Google, o Zynk Music acessa apenas seu nome de exibição, endereço de e-mail e foto de perfil pública (escopos básicos openid, email e profile) para identificar sua conta e sincronizar suas playlists e histórico pessoal.</p>
+    <h2>2. Uso e compartilhamento</h2>
+    <p>Seus dados nunca são vendidos nem compartilhados com terceiros. Eles são usados exclusivamente para personalizar seu perfil no aplicativo, sincronizar sua biblioteca e exibir seu nome nas salas do Zynk Jam.</p>
+    <h2>3. Exclusão de dados</h2>
+    <p>Você pode sair da sua conta a qualquer momento em Ajustes no aplicativo ou solicitar a remoção do seu backup pelo e-mail de contato do desenvolvedor.</p>
+  </div>
+</body>
+</html>`);
+      return;
+    }
+
     if (url.pathname === '/health') {
       sendJson(res, 200, {
         ok: true,
