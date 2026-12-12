@@ -59,6 +59,7 @@ const lyricsCache = new Map();
 const jamRooms = new Map();
 const googleAuthSessions = new Map();
 const blockedVideoIds = new Set();
+let ytSearchApiExhaustedUntil = 0;
 let trendingCache = null;
 const CACHE_TTL_MS = 1000 * 60 * 30; // 30 minutes
 
@@ -477,9 +478,121 @@ async function fetchYouTubeVideoDetails(videoIds) {
   return map;
 }
 
-async function searchYouTube(query, limit = 10) {
-  if (!YOUTUBE_API_KEY) {
-    throw new Error('YOUTUBE_API_KEY não configurada no servidor.');
+function parseClockDurationMs(text = '') {
+  const clean = String(text || '').trim();
+  if (!clean) return 0;
+  const parts = clean.split(':').map((p) => Number(p.replace(/[^0-9]/g, '')));
+  if (parts.some((n) => Number.isNaN(n))) return 0;
+  if (parts.length === 3) return ((parts[0] * 3600) + (parts[1] * 60) + parts[2]) * 1000;
+  if (parts.length === 2) return ((parts[0] * 60) + parts[1]) * 1000;
+  return 0;
+}
+
+function parseViewCountText(text = '') {
+  const digits = String(text || '').replace(/[^0-9]/g, '');
+  return digits ? Number(digits) : 0;
+}
+
+function collectVideoRenderers(node, out = []) {
+  if (!node || typeof node !== 'object') return out;
+  if (Array.isArray(node)) {
+    for (const item of node) collectVideoRenderers(item, out);
+    return out;
+  }
+  if (node.videoRenderer && node.videoRenderer.videoId) {
+    out.push(node.videoRenderer);
+    return out;
+  }
+  for (const val of Object.values(node)) {
+    if (val && typeof val === 'object') collectVideoRenderers(val, out);
+  }
+  return out;
+}
+
+async function searchYouTubeWeb(query, limit = 16) {
+  const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=pt&gl=BR`;
+  const resp = await fetch(url, {
+    headers: {
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8',
+      Cookie: 'SOCS=CAI',
+    },
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!resp.ok) return [];
+  const html = await resp.text();
+  const match = html.match(/var ytInitialData\s*=\s*(\{[\s\S]*?\});<\/script>/);
+  if (!match) return [];
+
+  let data;
+  try {
+    data = JSON.parse(match[1]);
+  } catch (_) {
+    return [];
+  }
+
+  const renderers = collectVideoRenderers(
+    data?.contents?.twoColumnSearchResultsRenderer?.primaryContents || data,
+  );
+  const rawItems = [];
+  const seen = new Set();
+  for (const v of renderers) {
+    const videoId = v?.videoId;
+    if (!videoId || seen.has(videoId) || blockedVideoIds.has(videoId)) continue;
+    // Skip live streams (no lengthText)
+    const lengthText = v?.lengthText?.simpleText || '';
+    if (!lengthText) continue;
+    seen.add(videoId);
+    const title = (v?.title?.runs || []).map((r) => r.text).join('') || v?.title?.simpleText || '';
+    const channel = (v?.ownerText?.runs || []).map((r) => r.text).join('') ||
+      (v?.longBylineText?.runs || []).map((r) => r.text).join('') ||
+      'YouTube';
+    const thumbs = v?.thumbnail?.thumbnails || [];
+    const artworkUrl = thumbs[thumbs.length - 1]?.url || null;
+    rawItems.push({
+      videoId,
+      title: decodeHtmlEntities(title || 'Vídeo YouTube'),
+      channel: decodeHtmlEntities(channel),
+      durationMs: parseClockDurationMs(lengthText),
+      viewCount: parseViewCountText(v?.viewCountText?.simpleText || ''),
+      artworkUrl,
+    });
+    if (rawItems.length >= Math.min(limit + 8, 25)) break;
+  }
+
+  if (rawItems.length === 0) return [];
+
+  // Verify embeddability + region via videos.list (costs only 1 unit out of 10,000/day!)
+  let detailsMap = new Map();
+  try {
+    detailsMap = await fetchYouTubeVideoDetails(rawItems.map((i) => i.videoId));
+  } catch (_) {}
+
+  const result = [];
+  for (const item of rawItems) {
+    const detail = detailsMap.get(item.videoId);
+    if (detail && !detail.embeddable) continue;
+    result.push({
+      id: `yt_${item.videoId}`,
+      title: item.title,
+      artist: item.channel,
+      album: 'YouTube Music',
+      durationMs: detail?.durationMs || item.durationMs || 210000,
+      viewCount: detail?.viewCount || item.viewCount || 0,
+      source: 'youtube',
+      sourceUri: `youtube:video:${item.videoId}`,
+      artworkUrl: item.artworkUrl,
+      accentColorValue: 0xFFFF3B5C,
+    });
+    if (result.length >= limit) break;
+  }
+  return result;
+}
+
+async function searchYouTubeApi(query, limit = 10) {
+  if (!YOUTUBE_API_KEY || Date.now() < ytSearchApiExhaustedUntil) {
+    return [];
   }
 
   const url = new URL('https://www.googleapis.com/youtube/v3/search');
@@ -490,10 +603,12 @@ async function searchYouTube(query, limit = 10) {
   url.searchParams.set('q', query);
   url.searchParams.set('key', YOUTUBE_API_KEY);
 
-  const resp = await fetch(url);
+  const resp = await fetch(url, { signal: AbortSignal.timeout(10000) });
   if (!resp.ok) {
-    const body = await resp.text();
-    throw new Error(`YouTube search falhou (${resp.status}): ${body}`);
+    if (resp.status === 403 || resp.status === 429) {
+      ytSearchApiExhaustedUntil = Date.now() + 60 * 60 * 1000;
+    }
+    return [];
   }
 
   const data = await resp.json();
@@ -529,6 +644,18 @@ async function searchYouTube(query, limit = 10) {
     if (result.length >= limit) break;
   }
   return result;
+}
+
+async function searchYouTube(query, limit = 10) {
+  // Primary: zero-quota public YouTube search + 1-unit videos.list embeddability check.
+  // Prevents ever hitting the 100/day search.list quota cap (429 RESOURCE_EXHAUSTED).
+  try {
+    const webResults = await searchYouTubeWeb(query, limit);
+    if (webResults.length > 0) return webResults;
+  } catch (_) {}
+
+  // Backup: official YouTube Data API v3 search.list
+  return searchYouTubeApi(query, limit);
 }
 
 const STOP_WORDS = new Set([
@@ -591,7 +718,9 @@ async function resolveYouTubeCandidates(title, artist, album = '', durationMs = 
   const normTitle = normalizeText(title);
   const normArtist = normalizeText(artist);
   const normAlbum = normalizeText(album);
-  const key = `${normArtist}::${normTitle}::${normAlbum}::${Math.round(durationMs / 1000)}`;
+  const cleanTitleForQuery = stripTitleEditionNoise(title) || title;
+  const normCleanTitle = normalizeText(cleanTitleForQuery);
+  const key = `${normArtist}::${normCleanTitle || normTitle}`;
 
   const cached = resolveCache.get(key);
   if (cached && Date.now() < cached.expiresAt) {
@@ -599,13 +728,23 @@ async function resolveYouTubeCandidates(title, artist, album = '', durationMs = 
     if (cleanCached.length >= 2) return cleanCached;
   }
 
-  // Strip edition suffixes ("- Ao Vivo", "(feat. ...)", etc.) so we match full
-  // embeddable videos cleanly instead of discarding them and falling back to 30s previews!
-  const cleanTitleForQuery = stripTitleEditionNoise(title) || title;
+  // Run primary search + backup lyric/audio search in parallel (zero search.list quota!).
+  // Official clips still rank #1, while verified full-length lyric uploads act as instant
+  // backups if a record label blocks official embeds with runtime Error 150.
   const query = `${artist} ${cleanTitleForQuery}`.trim();
-  let results = await searchYouTube(query, 16);
+  const extraQuery = `${artist} ${cleanTitleForQuery} letra`.trim();
+  const [primaryResults, extraResults] = await Promise.all([
+    searchYouTube(query, 16).catch(() => []),
+    searchYouTube(extraQuery, 10).catch(() => []),
+  ]);
 
-  const normCleanTitle = normalizeText(cleanTitleForQuery);
+  const seenUris = new Set();
+  let results = [];
+  for (const item of [...primaryResults, ...extraResults]) {
+    if (!item?.sourceUri || seenUris.has(item.sourceUri)) continue;
+    seenUris.add(item.sourceUri);
+    results.push(item);
+  }
   const titleWords = normCleanTitle.split(' ').filter((w) => w.length >= 2);
   const distinctiveTitleWords = titleWords.filter(
     (w) => w.length >= 3 && !STOP_WORDS.has(w),
@@ -634,16 +773,16 @@ async function resolveYouTubeCandidates(title, artist, album = '', durationMs = 
 
   let titleMatchedResults = filterTitleMatched(results);
 
-  // If fewer than 4 embeddable matches found (common when a record label blocks
-  // official Topic/VEVO embeds), run a 2nd search for full-length lyric/audio uploads!
-  if (titleMatchedResults.length < 4) {
+  // If still fewer than 2 matches (e.g. accented/English track), try an "audio" query
+  if (titleMatchedResults.length < 2) {
     try {
-      const extraQuery = `${artist} ${cleanTitleForQuery} letra`.trim();
-      const extra = await searchYouTube(extraQuery, 10);
-      const seen = new Set(results.map((r) => r.sourceUri));
-      for (const item of extra) {
-        if (!seen.has(item.sourceUri)) {
-          seen.add(item.sourceUri);
+      const audioExtra = await searchYouTube(
+        `${artist} ${cleanTitleForQuery} audio`.trim(),
+        10,
+      );
+      for (const item of audioExtra) {
+        if (item?.sourceUri && !seenUris.has(item.sourceUri)) {
+          seenUris.add(item.sourceUri);
           results.push(item);
         }
       }
@@ -917,12 +1056,12 @@ async function resolveYouTubeCandidates(title, artist, album = '', durationMs = 
         .map((s) => s.videoId)
         .filter((id) => Boolean(id) && !blockedVideoIds.has(id)),
     ),
-  ].slice(0, 10);
+  ].slice(0, 12);
 
   if (candidates.length > 0) {
     resolveCache.set(key, {
       candidates,
-      expiresAt: Date.now() + CACHE_TTL_MS * 48,
+      expiresAt: Date.now() + CACHE_TTL_MS * 336,
     });
     scheduleSaveDiskCache();
   }
@@ -1046,7 +1185,7 @@ function renderYouTubeEmbedHtml(videoId, candidates = [], initialGen = 1) {
           onError: function(ev) {
             lastErrorCode = ev.data || 0;
             const failedId = candidateIds[candidateIdx];
-            if (lastErrorCode === 101 || lastErrorCode === 150 || lastErrorCode === 153 || lastErrorCode === 100) {
+            if (lastErrorCode === 101 || lastErrorCode === 150) {
               reportBlocked(failedId, lastErrorCode);
             }
             if (candidateIdx + 1 < candidateIds.length) {
@@ -2187,7 +2326,10 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === '/api/report-blocked') {
       const badId = (url.searchParams.get('videoId') || '').trim();
-      if (badId) {
+      const code = Number(url.searchParams.get('code') || 0);
+      // Only permanently blacklist true copyright/owner embed blocks (101 / 150),
+      // never transient WebView/referrer glitches (153 / 100)!
+      if (badId && (code === 101 || code === 150)) {
         blockedVideoIds.add(badId);
         // Remove blocked ID from any cached candidate list
         for (const entry of resolveCache.values()) {
