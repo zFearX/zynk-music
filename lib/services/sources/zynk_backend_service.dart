@@ -16,7 +16,7 @@ const int kCurrentAppBuild = 1;
 /// `flutter build windows --release --dart-define=ZYNK_BACKEND_URL=https://...`
 const String kDefaultZynkBackendUrl = String.fromEnvironment(
   'ZYNK_BACKEND_URL',
-  defaultValue: 'http://127.0.0.1:8787',
+  defaultValue: 'https://zynk-music.onrender.com',
 );
 
 class AppVersionInfo {
