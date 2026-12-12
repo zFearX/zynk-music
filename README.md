@@ -10,22 +10,32 @@
 </p>
 
 <p align="center">
+  <a href="https://zynk-music.onrender.com">
+    <img src="https://img.shields.io/badge/Site%20Oficial-zynk--music.onrender.com-00E5FF?style=for-the-badge&logo=googlechrome&logoColor=black" alt="Site Oficial" />
+  </a>
   <a href="https://github.com/zFearX/zynk-music/releases/latest">
-    <img src="https://img.shields.io/github/v/release/zFearX/zynk-music?label=Download&color=00E5FF&style=for-the-badge" alt="Latest Release" />
+    <img src="https://img.shields.io/github/v/release/zFearX/zynk-music?label=Download&color=9D6BFF&style=for-the-badge" alt="Latest Release" />
   </a>
   <img src="https://img.shields.io/badge/Flutter-3.50+-02569B?style=for-the-badge&logo=flutter&logoColor=white" alt="Flutter" />
   <img src="https://img.shields.io/badge/Windows-x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows" />
   <img src="https://img.shields.io/badge/Android-APK-3DDC84?style=for-the-badge&logo=android&logoColor=black" alt="Android" />
 </p>
 
+<p align="center">
+  <a href="https://zynk-music.onrender.com"><strong>Site Oficial</strong></a> &nbsp;•&nbsp;
+  <a href="https://zynk-music.onrender.com/#baixar"><strong>Baixar (PC &amp; Android)</strong></a> &nbsp;•&nbsp;
+  <a href="https://zynk-music.onrender.com/#patch-notes"><strong>Patch Notes</strong></a> &nbsp;•&nbsp;
+  <a href="https://zynk-music.onrender.com/privacy"><strong>Privacidade</strong></a>
+</p>
+
 ---
 
-## Baixar (Windows)
+## Baixar (Windows &amp; Android)
 
-1. Acesse a aba **[Releases](https://github.com/zFearX/zynk-music/releases/latest)**.
-2. Baixe o instalador **`ZynkMusic-Setup-vX.X.X.exe`**.
+1. Acesse o **[Site Oficial do Zynk Music](https://zynk-music.onrender.com/#baixar)** (ou a aba **[Releases](https://github.com/zFearX/zynk-music/releases/latest)**).
+2. Baixe o instalador **`ZynkMusic-Setup-vX.X.X.exe`** para Windows (ou o `.apk` para Android).
 3. Execute o instalador *(na primeira vez, se o Windows SmartScreen avisar que o app é novo, clique em **Mais informações → Executar assim mesmo**)*.
-4. Atualizações futuras aparecem automaticamente dentro do app com **Patch Notes** e download em 1 clique — suas playlists, curtidas e login permanecem salvos.
+4. Atualizações futuras aparecem automaticamente dentro do app com **[Patch Notes](https://zynk-music.onrender.com/#patch-notes)** e download em 1 clique — suas playlists, curtidas e login permanecem salvos.
 
 ---
 
