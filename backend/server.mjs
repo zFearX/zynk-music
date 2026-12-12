@@ -42,7 +42,10 @@ const APP_WINDOWS_URL = (process.env.APP_WINDOWS_URL || '').trim();
 const APP_ANDROID_URL = (process.env.APP_ANDROID_URL || '').trim();
 const APP_RELEASE_NOTES = (process.env.APP_RELEASE_NOTES || 'Zynk Music pronto para ouvir com amigos!').trim();
 const GITHUB_REPO = (process.env.GITHUB_REPO || 'zFearX/zynk-music').trim();
+const WEBSITE_DIR = path.join(__dirname, '..', 'website');
+const ICON_FILE = path.join(__dirname, '..', 'assets', 'icon', 'zynk_icon.png');
 let githubReleaseCache = null;
+let githubReleasesListCache = null;
 
 let spotifyToken = null;
 let spotifyTokenExpiresAt = 0;
@@ -1516,29 +1519,119 @@ const server = http.createServer(async (req, res) => {
 
   try {
     if (url.pathname === '/' && req.method === 'GET') {
+      const htmlPath = path.join(WEBSITE_DIR, 'index.html');
+      if (fs.existsSync(htmlPath)) {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(fs.readFileSync(htmlPath));
+        return;
+      }
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(`<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Zynk Music</title>
-  <style>
-    body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; background:#080B12; color:#F8FAFC; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; padding:24px; }
-    .box { max-width:560px; background:#101624; border:1px solid rgba(255,255,255,0.1); border-radius:24px; padding:36px; text-align:center; }
-    h1 { font-size:28px; margin:0 0 12px; color:#00E5FF; }
-    p { color:#94A3B8; line-height:1.6; margin:0 0 18px; }
-    a { color:#00E5FF; text-decoration:none; font-weight:600; }
-  </style>
-</head>
-<body>
-  <div class="box">
-    <h1>Zynk Music</h1>
-    <p>Aplicativo pessoal de música para Windows e Android com playlists, letras sincronizadas, Recap e Zynk Jam em grupo.</p>
-    <p><a href="/privacy">Política de Privacidade</a></p>
-  </div>
-</body>
-</html>`);
+      res.end('<h1>Zynk Music</h1><p><a href="/privacy">Política de Privacidade</a></p>');
+      return;
+    }
+
+    if (url.pathname === '/styles.css' && req.method === 'GET') {
+      const cssPath = path.join(WEBSITE_DIR, 'styles.css');
+      if (fs.existsSync(cssPath)) {
+        res.writeHead(200, { 'Content-Type': 'text/css; charset=utf-8' });
+        res.end(fs.readFileSync(cssPath));
+        return;
+      }
+    }
+
+    if (url.pathname === '/app.js' && req.method === 'GET') {
+      const jsPath = path.join(WEBSITE_DIR, 'app.js');
+      if (fs.existsSync(jsPath)) {
+        res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+        res.end(fs.readFileSync(jsPath));
+        return;
+      }
+    }
+
+    if (url.pathname === '/assets/zynk_icon.png' && req.method === 'GET') {
+      if (fs.existsSync(ICON_FILE)) {
+        res.writeHead(200, {
+          'Content-Type': 'image/png',
+          'Cache-Control': 'public, max-age=86400',
+        });
+        res.end(fs.readFileSync(ICON_FILE));
+        return;
+      }
+    }
+
+    if (url.pathname === '/api/releases' && req.method === 'GET') {
+      const now = Date.now();
+      if (githubReleasesListCache && now < githubReleasesListCache.expiresAt) {
+        sendJson(res, 200, githubReleasesListCache.payload);
+        return;
+      }
+
+      let releases = [];
+      if (GITHUB_REPO) {
+        try {
+          const ghResp = await fetch(
+            `https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=15`,
+            {
+              headers: {
+                Accept: 'application/vnd.github+json',
+                'User-Agent': 'ZynkMusic-Web/1.0',
+              },
+            },
+          );
+          if (ghResp.ok) {
+            const list = await ghResp.json();
+            if (Array.isArray(list)) {
+              releases = list
+                .filter((r) => r && !r.draft)
+                .map((rel) => {
+                  const assets = Array.isArray(rel.assets) ? rel.assets : [];
+                  const winSetup = assets.find((a) =>
+                    /setup.*\.exe$/i.test(String(a.name || '')),
+                  );
+                  const winExe = assets.find((a) =>
+                    /\.exe$/i.test(String(a.name || '')),
+                  );
+                  const winZip = assets.find((a) =>
+                    /windows.*\.zip$/i.test(String(a.name || '')),
+                  );
+                  const apk = assets.find((a) =>
+                    /\.apk$/i.test(String(a.name || '')),
+                  );
+                  const winAsset = winSetup || winExe || winZip || null;
+                  const cleanVer = String(rel.tag_name || '')
+                    .replace(/^v/i, '')
+                    .trim();
+                  return {
+                    tag: String(rel.tag_name || ''),
+                    version: cleanVer || String(rel.tag_name || ''),
+                    title: String(rel.name || `Zynk Music ${rel.tag_name || ''}`).trim(),
+                    notes: String(rel.body || '').trim(),
+                    publishedAt: rel.published_at || null,
+                    htmlUrl: rel.html_url || `https://github.com/${GITHUB_REPO}/releases`,
+                    windowsUrl: winAsset?.browser_download_url || null,
+                    windowsName: winAsset?.name || null,
+                    windowsSizeBytes: winAsset?.size || 0,
+                    androidUrl: apk?.browser_download_url || null,
+                    androidName: apk?.name || null,
+                    androidSizeBytes: apk?.size || 0,
+                  };
+                });
+            }
+          }
+        } catch (_) {}
+      }
+
+      const payload = {
+        repo: GITHUB_REPO,
+        releasesUrl: `https://github.com/${GITHUB_REPO}/releases`,
+        latest: releases[0] || null,
+        releases,
+      };
+      githubReleasesListCache = {
+        payload,
+        expiresAt: now + 1000 * 60 * 5,
+      };
+      sendJson(res, 200, payload);
       return;
     }
 
