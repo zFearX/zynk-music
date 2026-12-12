@@ -214,7 +214,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 }
               },
             ),
-            ...MusicSource.values.map((s) {
+            ...MusicSource.values
+                .where((s) => s != MusicSource.spotify)
+                .map((s) {
               return ChoiceChip(
                 avatar: Icon(s.icon, size: 15, color: s.badgeColor),
                 label: Text(s.label),

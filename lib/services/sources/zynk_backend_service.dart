@@ -9,8 +9,8 @@ import '../../core/models/music_source.dart';
 import '../../core/models/track.dart';
 
 /// Current compiled app version (matched against /api/app-version for updates).
-const String kCurrentAppVersion = '1.0.0';
-const int kCurrentAppBuild = 1;
+const String kCurrentAppVersion = '1.0.1';
+const int kCurrentAppBuild = 2;
 
 /// Default backend URL. Can be baked into release builds via:
 /// `flutter build windows --release --dart-define=ZYNK_BACKEND_URL=https://...`
@@ -222,7 +222,7 @@ class ZynkBackendService {
       queryParameters: {'q': q, 'source': sourceParam},
     );
 
-    final resp = await http.get(uri).timeout(const Duration(seconds: 10));
+    final resp = await http.get(uri).timeout(const Duration(seconds: 28));
     if (resp.statusCode != 200) {
       throw HttpException('Zynk Backend retornou HTTP ${resp.statusCode}');
     }
@@ -307,7 +307,7 @@ class ZynkBackendService {
     try {
       final resp = await http
           .get(Uri.parse('$baseUrl/api/trending'))
-          .timeout(const Duration(seconds: 6));
+          .timeout(const Duration(seconds: 25));
       if (resp.statusCode != 200) return [];
       final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
       final rawTracks = (decoded['tracks'] as List<dynamic>?) ?? [];
@@ -370,7 +370,7 @@ class ZynkBackendService {
           if (durationSec > 0) 'durationSec': '$durationSec',
         },
       );
-      final resp = await http.get(uri).timeout(const Duration(seconds: 8));
+      final resp = await http.get(uri).timeout(const Duration(seconds: 20));
       if (resp.statusCode != 200) return const LyricsResult(found: false);
       final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
       final rawSynced = (decoded['synced'] as List<dynamic>?) ?? [];
@@ -494,7 +494,7 @@ class ZynkBackendService {
           if (durationMs > 0) 'durationMs': '$durationMs',
         },
       );
-      final resp = await http.get(uri).timeout(const Duration(seconds: 8));
+      final resp = await http.get(uri).timeout(const Duration(seconds: 28));
       if (resp.statusCode != 200) return const [];
       final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
       final candidates = (decoded['candidates'] as List<dynamic>?)

@@ -57,7 +57,7 @@ class HomeScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Sua biblioteca unificada de Spotify, YouTube e arquivos locais.',
+                  'Suas músicas, playlists, letras sincronizadas e Zynk Jam.',
                   style: TextStyle(color: themeState.preset.textSecondary),
                 ),
               ],
@@ -73,7 +73,9 @@ class HomeScreen extends ConsumerWidget {
                       .read(libraryControllerProvider.notifier)
                       .setSourceFilter(null),
                 ),
-                ...MusicSource.values.map((source) {
+                ...MusicSource.values
+                    .where((s) => s != MusicSource.spotify)
+                    .map((source) {
                   return ChoiceChip(
                     avatar: Icon(source.icon, size: 15, color: source.badgeColor),
                     label: Text(source.label),

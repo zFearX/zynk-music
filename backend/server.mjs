@@ -400,7 +400,7 @@ async function searchYouTube(query, limit = 10) {
   url.searchParams.set('part', 'snippet');
   url.searchParams.set('type', 'video');
   url.searchParams.set('videoEmbeddable', 'true');
-  url.searchParams.set('maxResults', String(Math.min(limit + 4, 15)));
+  url.searchParams.set('maxResults', String(Math.min(limit + 6, 25)));
   url.searchParams.set('q', query);
   url.searchParams.set('key', YOUTUBE_API_KEY);
 
@@ -444,6 +444,17 @@ async function searchYouTube(query, limit = 10) {
   return result;
 }
 
+function stripTitleEditionNoise(title = '') {
+  return String(title || '')
+    .replace(/\s*[\(\[][^\)\]]*[\)\]]\s*/g, ' ')
+    .replace(
+      /\s*[-–—]\s*(ao vivo|ac[uú]stico|live|official.*|clipe.*|v[ií]deo.*|audio.*|[aá]udio.*|remix|remaster.*|radio edit|single.*|vers[aã]o.*|part\.?.*|feat\.?.*|ft\.?.*)$/i,
+      '',
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 async function resolveYouTubeCandidates(title, artist, album = '', durationMs = 0) {
   const normTitle = normalizeText(title);
   const normArtist = normalizeText(artist);
@@ -453,29 +464,47 @@ async function resolveYouTubeCandidates(title, artist, album = '', durationMs = 
   const cached = resolveCache.get(key);
   if (cached && Date.now() < cached.expiresAt) {
     const cleanCached = cached.candidates.filter((id) => !blockedVideoIds.has(id));
-    if (cleanCached.length > 0) return cleanCached;
+    if (cleanCached.length >= 2) return cleanCached;
   }
 
-  // Keep YouTube search clean (Artist + Title) so compilation album names like
-  // "Ao Vivo Relembrando Sucessos" never flood results with OTHER songs!
-  const cleanTitleForQuery = title.replace(/\s*\([^)]*\)\s*/g, ' ').trim() || title;
+  // Strip edition suffixes ("- Ao Vivo", "(feat. ...)", etc.) so we match full
+  // embeddable videos cleanly instead of discarding them and falling back to 30s previews!
+  const cleanTitleForQuery = stripTitleEditionNoise(title) || title;
   const query = `${artist} ${cleanTitleForQuery}`.trim();
-  const results = await searchYouTube(query, 12);
+  let results = await searchYouTube(query, 16);
 
   const normCleanTitle = normalizeText(cleanTitleForQuery);
   const titleWords = normCleanTitle.split(' ').filter((w) => w.length >= 2);
 
-  // HARD GATE 1: Video title MUST actually match the requested song title!
-  // Never allow a different song by the same artist (e.g. "É Bom Lembrar" for "Mesmo Sem Estar").
-  const titleMatchedResults = results.filter((t) => {
-    const vTitle = normalizeText(t.title);
-    if (!vTitle) return false;
-    if (normCleanTitle && vTitle.includes(normCleanTitle)) return true;
-    if (normTitle && vTitle.includes(normTitle)) return true;
-    if (titleWords.length === 0) return false;
-    const matchedWords = titleWords.filter((w) => vTitle.includes(w)).length;
-    return matchedWords / titleWords.length >= 0.75;
-  });
+  const filterTitleMatched = (list) =>
+    list.filter((t) => {
+      const vTitle = normalizeText(t.title);
+      if (!vTitle) return false;
+      if (normCleanTitle && vTitle.includes(normCleanTitle)) return true;
+      if (normTitle && vTitle.includes(normTitle)) return true;
+      if (titleWords.length === 0) return false;
+      const matchedWords = titleWords.filter((w) => vTitle.includes(w)).length;
+      return matchedWords / titleWords.length >= 0.7;
+    });
+
+  let titleMatchedResults = filterTitleMatched(results);
+
+  // If fewer than 4 embeddable matches found (common when a record label blocks
+  // official Topic/VEVO embeds), run a 2nd search for full-length lyric/audio uploads!
+  if (titleMatchedResults.length < 4) {
+    try {
+      const extraQuery = `${artist} ${cleanTitleForQuery} letra`.trim();
+      const extra = await searchYouTube(extraQuery, 10);
+      const seen = new Set(results.map((r) => r.sourceUri));
+      for (const item of extra) {
+        if (!seen.has(item.sourceUri)) {
+          seen.add(item.sourceUri);
+          results.push(item);
+        }
+      }
+      titleMatchedResults = filterTitleMatched(results);
+    } catch (_) {}
+  }
 
   const wantsFeat =
     normTitle.includes('feat') ||
@@ -635,7 +664,7 @@ async function resolveYouTubeCandidates(title, artist, album = '', durationMs = 
         .map((s) => s.videoId)
         .filter((id) => Boolean(id) && !blockedVideoIds.has(id)),
     ),
-  ].slice(0, 6);
+  ].slice(0, 10);
 
   if (candidates.length > 0) {
     resolveCache.set(key, {
