@@ -26,7 +26,18 @@ if (-not $SkipWindows) {
     $WinZip = Join-Path $DistDir "ZynkMusic-Windows-v$Version.zip"
     if (Test-Path $WinZip) { Remove-Item $WinZip -Force }
     Compress-Archive -Path "$ReleaseDir\*" -DestinationPath $WinZip -CompressionLevel Optimal
-    Write-Host "OK! Windows pronto em: $WinZip" -ForegroundColor Green
+    Write-Host "OK! Windows ZIP pronto em: $WinZip" -ForegroundColor Green
+
+    $iscc = @(
+        "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
+        "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+        "C:\Program Files\Inno Setup 6\ISCC.exe"
+    ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($iscc) {
+        Write-Host "Gerando Instalador Windows (Setup .exe)..." -ForegroundColor Yellow
+        & $iscc "/DMyAppVersion=$Version" (Join-Path $ProjectDir "scripts\zynk_installer.iss")
+        Write-Host "OK! Instalador pronto em: $DistDir\ZynkMusic-Setup-v$Version.exe" -ForegroundColor Green
+    }
 }
 
 if (-not $SkipAndroid) {
