@@ -12,6 +12,7 @@ import '../../../core/widgets/source_badge.dart';
 import '../../../core/widgets/track_action_menu.dart';
 import '../../../core/widgets/track_artwork.dart';
 import '../../../services/sources/zynk_backend_service.dart';
+import '../../artist/controller/artist_social_controller.dart';
 import '../../auth/controller/auth_controller.dart';
 import '../../library/controller/library_controller.dart';
 import '../../library/presentation/import_playlist_dialog.dart';
@@ -29,6 +30,7 @@ class HomeScreen extends ConsumerWidget {
     final auth = ref.watch(authControllerProvider);
     final trendingAsync = ref.watch(trendingTracksProvider);
     final themeState = ref.watch(zynkThemeProvider);
+    final followedArtists = ref.watch(followedArtistsProvider);
 
     if (library.isLoading) {
       return const Center(child: CircularProgressIndicator());
@@ -125,21 +127,25 @@ class HomeScreen extends ConsumerWidget {
                     separatorBuilder: (_, _) => const SizedBox(width: 14),
                     itemBuilder: (context, index) {
                       final track = trending[index];
-                      return _TrackCarouselCard(
+                      return TrackContextMenuRegion(
                         track: track,
-                        onTap: () async {
-                          await ref
-                              .read(libraryControllerProvider.notifier)
-                              .saveTrackToLibrary(track);
-                          await ref
-                              .read(playerControllerProvider.notifier)
-                              .playTrack(track, contextQueue: trending);
-                        },
-                        onMore: () => showTrackActionSheet(
-                          context,
-                          ref,
-                          track,
-                          contextQueue: trending,
+                        contextQueue: trending,
+                        child: _TrackCarouselCard(
+                          track: track,
+                          onTap: () async {
+                            await ref
+                                .read(libraryControllerProvider.notifier)
+                                .saveTrackToLibrary(track);
+                            await ref
+                                .read(playerControllerProvider.notifier)
+                                .playTrack(track, contextQueue: trending);
+                          },
+                          onMore: () => showTrackActionSheet(
+                            context,
+                            ref,
+                            track,
+                            contextQueue: trending,
+                          ),
                         ),
                       );
                     },
@@ -224,28 +230,32 @@ class HomeScreen extends ConsumerWidget {
                 itemBuilder: (context, index) {
                   final track = quickPicks[index];
                   final isCurrent = playingInfo.$1 == track.id;
-                  return _QuickPickTile(
+                  return TrackContextMenuRegion(
                     track: track,
-                    isCurrent: isCurrent,
-                    isPlaying: isCurrent && playingInfo.$2,
-                    onTap: () => ref
-                        .read(playerControllerProvider.notifier)
-                        .playTrack(track, contextQueue: quickPicks),
-                    onPlayNext: () {
-                      ref
+                    contextQueue: quickPicks,
+                    child: _QuickPickTile(
+                      track: track,
+                      isCurrent: isCurrent,
+                      isPlaying: isCurrent && playingInfo.$2,
+                      onTap: () => ref
                           .read(playerControllerProvider.notifier)
-                          .playNext(track);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('"${track.title}" tocará a seguir.'),
-                        ),
-                      );
-                    },
-                    onMore: () => showTrackActionSheet(
-                      context,
-                      ref,
-                      track,
-                      contextQueue: quickPicks,
+                          .playTrack(track, contextQueue: quickPicks),
+                      onPlayNext: () {
+                        ref
+                            .read(playerControllerProvider.notifier)
+                            .playNext(track);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('"${track.title}" tocará a seguir.'),
+                          ),
+                        );
+                      },
+                      onMore: () => showTrackActionSheet(
+                        context,
+                        ref,
+                        track,
+                        contextQueue: quickPicks,
+                      ),
                     ),
                   );
                 },
@@ -254,6 +264,66 @@ class HomeScreen extends ConsumerWidget {
           ),
 
         const SizedBox(height: 30),
+
+        if (followedArtists.isNotEmpty) ...[
+          Text(
+            'Artistas que você segue',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 158,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: followedArtists.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 14),
+              itemBuilder: (context, index) {
+                final artist = followedArtists[index];
+                return InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => context.push('/artist/${artist.id}'),
+                  child: SizedBox(
+                    width: 112,
+                    child: Column(
+                      children: [
+                        CircleAvatar(
+                          radius: 48,
+                          backgroundColor:
+                              themeState.accent.withValues(alpha: 0.2),
+                          backgroundImage: artist.pictureUrl != null
+                              ? NetworkImage(artist.pictureUrl!)
+                              : null,
+                          child: artist.pictureUrl == null
+                              ? const Icon(Icons.person_rounded, size: 36)
+                              : null,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          artist.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                          ),
+                        ),
+                        Text(
+                          'Artista',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: themeState.preset.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 26),
+        ],
 
         // Your Playlists Carousel (Spotify style)
         Row(

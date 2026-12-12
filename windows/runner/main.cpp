@@ -38,6 +38,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     ::DispatchMessage(&msg);
   }
 
-  ::CoUninitialize();
+  // Exit cleanly before post-CoUninitialize static COM/WebView2/libmpv DLL
+  // destructors can trigger a Windows fast-fail exception on window close.
+  ::TerminateProcess(::GetCurrentProcess(), EXIT_SUCCESS);
   return EXIT_SUCCESS;
 }

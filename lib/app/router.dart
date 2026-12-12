@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/artist/presentation/artist_profile_screen.dart';
 import '../features/auth/controller/auth_controller.dart';
 import '../features/auth/presentation/login_screen.dart';
 import '../features/home/presentation/home_screen.dart';
@@ -63,6 +64,22 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: '/recap',
             pageBuilder: (context, state) => const NoTransitionPage(
               child: RecapScreen(),
+            ),
+          ),
+          GoRoute(
+            path: '/artist/:id',
+            pageBuilder: (context, state) => NoTransitionPage(
+              child: ArtistProfileScreen(
+                artistId: state.pathParameters['id'],
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/artist',
+            pageBuilder: (context, state) => NoTransitionPage(
+              child: ArtistProfileScreen(
+                artistName: state.uri.queryParameters['name'],
+              ),
             ),
           ),
           GoRoute(

@@ -8,6 +8,7 @@ import '../../../app/theme/zynk_theme.dart';
 import '../../../core/models/track.dart';
 import '../../../core/widgets/track_artwork.dart';
 import '../../../services/sources/zynk_backend_service.dart';
+import '../../artist/controller/artist_social_controller.dart';
 import '../../library/controller/library_controller.dart';
 import '../../player/controller/player_controller.dart';
 
@@ -119,10 +120,8 @@ class _TopSearchBarState extends ConsumerState<TopSearchBar> {
     _ctrl.text = artist.name;
     _removeOverlay();
     _focusNode.unfocus();
-    context.go('/search?q=${Uri.encodeComponent(artist.name)}');
-    await ref
-        .read(libraryControllerProvider.notifier)
-        .selectArtistSpotlight(artist);
+    ref.read(recentArtistSearchesProvider.notifier).recordArtist(artist);
+    context.push('/artist/${artist.id}');
   }
 
   Future<void> _playTrack(Track track) async {

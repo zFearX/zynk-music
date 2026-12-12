@@ -1,13 +1,337 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../features/jam/controller/jam_controller.dart';
 import '../../features/library/controller/library_controller.dart';
 import '../../features/player/controller/player_controller.dart';
+import '../models/playlist.dart';
 import '../models/track.dart';
 import 'playlist_cover.dart';
 import 'source_badge.dart';
 import 'track_artwork.dart';
+
+/// Wraps any Track card or list tile to provide a rich desktop right-click
+/// context menu positioned directly at the cursor.
+class TrackContextMenuRegion extends ConsumerWidget {
+  const TrackContextMenuRegion({
+    super.key,
+    required this.track,
+    required this.child,
+    this.contextQueue,
+    this.playlistId,
+  });
+
+  final Track track;
+  final Widget child;
+  final List<Track>? contextQueue;
+  final String? playlistId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onSecondaryTapDown: (details) => showTrackContextMenu(
+        context,
+        ref,
+        track,
+        details.globalPosition,
+        contextQueue: contextQueue,
+        playlistId: playlistId,
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Wraps any Playlist tile/card to provide desktop right-click actions.
+class PlaylistContextMenuRegion extends ConsumerWidget {
+  const PlaylistContextMenuRegion({
+    super.key,
+    required this.playlist,
+    required this.tracks,
+    required this.child,
+    this.onEdit,
+    this.onDelete,
+  });
+
+  final PlaylistModel playlist;
+  final List<Track> tracks;
+  final Widget child;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onSecondaryTapDown: (details) async {
+        final overlay =
+            Overlay.of(context).context.findRenderObject() as RenderBox?;
+        final pos = details.globalPosition;
+        final rect = RelativeRect.fromLTRB(
+          pos.dx,
+          pos.dy,
+          (overlay?.size.width ?? pos.dx) - pos.dx,
+          (overlay?.size.height ?? pos.dy) - pos.dy,
+        );
+
+        final choice = await showMenu<String>(
+          context: context,
+          position: rect,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          items: [
+            if (tracks.isNotEmpty)
+              const PopupMenuItem(
+                value: 'play',
+                child: _CtxItem(Icons.play_arrow_rounded, 'Tocar playlist'),
+              ),
+            if (tracks.isNotEmpty)
+              const PopupMenuItem(
+                value: 'shuffle',
+                child: _CtxItem(Icons.shuffle_rounded, 'Tocar no aleatório'),
+              ),
+            const PopupMenuItem(
+              value: 'open',
+              child: _CtxItem(Icons.open_in_new_rounded, 'Abrir playlist'),
+            ),
+            if (onEdit != null)
+              const PopupMenuItem(
+                value: 'edit',
+                child: _CtxItem(Icons.edit_rounded, 'Editar nome e capa'),
+              ),
+            if (onDelete != null)
+              const PopupMenuItem(
+                value: 'delete',
+                child: _CtxItem(
+                  Icons.delete_outline_rounded,
+                  'Excluir playlist',
+                  destructive: true,
+                ),
+              ),
+          ],
+        );
+
+        if (!context.mounted || choice == null) return;
+        switch (choice) {
+          case 'play':
+            if (tracks.isNotEmpty) {
+              ref.read(playerControllerProvider.notifier).playTrack(
+                    tracks.first,
+                    contextQueue: tracks,
+                  );
+            }
+          case 'shuffle':
+            if (tracks.isNotEmpty) {
+              final shuffled = [...tracks]..shuffle();
+              ref.read(playerControllerProvider.notifier).playTrack(
+                    shuffled.first,
+                    contextQueue: shuffled,
+                  );
+            }
+          case 'open':
+            context.go('/library?playlist=${playlist.id}');
+          case 'edit':
+            onEdit?.call();
+          case 'delete':
+            onDelete?.call();
+        }
+      },
+      child: child,
+    );
+  }
+}
+
+Future<void> showTrackContextMenu(
+  BuildContext context,
+  WidgetRef ref,
+  Track track,
+  Offset globalPosition, {
+  List<Track>? contextQueue,
+  String? playlistId,
+}) async {
+  final overlay = Overlay.of(context).context.findRenderObject() as RenderBox?;
+  final rect = RelativeRect.fromLTRB(
+    globalPosition.dx,
+    globalPosition.dy,
+    (overlay?.size.width ?? globalPosition.dx) - globalPosition.dx,
+    (overlay?.size.height ?? globalPosition.dy) - globalPosition.dy,
+  );
+
+  final inJam = ref.read(jamControllerProvider).isInRoom;
+  final saved = ref
+      .read(libraryControllerProvider)
+      .tracks
+      .where((t) => t.id == track.id)
+      .firstOrNull;
+  final isLiked = saved?.isLiked ?? track.isLiked;
+
+  final choice = await showMenu<String>(
+    context: context,
+    position: rect,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    items: [
+      const PopupMenuItem(
+        value: 'play',
+        child: _CtxItem(Icons.play_arrow_rounded, 'Tocar agora'),
+      ),
+      const PopupMenuItem(
+        value: 'play_next',
+        child: _CtxItem(Icons.playlist_play_rounded, 'Tocar a seguir'),
+      ),
+      const PopupMenuItem(
+        value: 'queue',
+        child: _CtxItem(Icons.queue_music_rounded, 'Adicionar à fila'),
+      ),
+      if (inJam)
+        const PopupMenuItem(
+          value: 'jam',
+          child: _CtxItem(
+            Icons.spatial_audio_off_rounded,
+            'Enviar para o Zynk Jam',
+          ),
+        ),
+      const PopupMenuDivider(height: 8),
+      PopupMenuItem(
+        value: 'like',
+        child: _CtxItem(
+          isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+          isLiked ? 'Remover das Curtidas' : 'Curtir música',
+        ),
+      ),
+      const PopupMenuItem(
+        value: 'playlist',
+        child: _CtxItem(Icons.playlist_add_rounded, 'Adicionar à playlist'),
+      ),
+      const PopupMenuItem(
+        value: 'artist',
+        child: _CtxItem(Icons.person_search_rounded, 'Ir para o artista'),
+      ),
+      const PopupMenuItem(
+        value: 'lyrics',
+        child: _CtxItem(Icons.lyrics_rounded, 'Abrir letra sincronizada'),
+      ),
+      const PopupMenuItem(
+        value: 'copy',
+        child: _CtxItem(Icons.copy_rounded, 'Copiar nome da música'),
+      ),
+      if (playlistId != null) ...[
+        const PopupMenuDivider(height: 8),
+        const PopupMenuItem(
+          value: 'remove_playlist',
+          child: _CtxItem(
+            Icons.remove_circle_outline_rounded,
+            'Remover desta playlist',
+            destructive: true,
+          ),
+        ),
+      ],
+    ],
+  );
+
+  if (!context.mounted || choice == null) return;
+  switch (choice) {
+    case 'play':
+      await ref.read(libraryControllerProvider.notifier).saveTrackToLibrary(track);
+      await ref.read(playerControllerProvider.notifier).playTrack(
+            track,
+            contextQueue: contextQueue,
+          );
+    case 'play_next':
+      ref.read(playerControllerProvider.notifier).playNext(track);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('"${track.title}" tocará a seguir.')),
+        );
+      }
+    case 'queue':
+      ref.read(playerControllerProvider.notifier).addToQueue(track);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('"${track.title}" adicionada à fila.')),
+        );
+      }
+    case 'jam':
+      await ref.read(jamControllerProvider.notifier).addTrackToRoomQueue(track);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('"${track.title}" enviada para a sala Zynk Jam!'),
+          ),
+        );
+      }
+    case 'like':
+      await ref.read(libraryControllerProvider.notifier).saveTrackToLibrary(track);
+      await ref.read(libraryControllerProvider.notifier).toggleLike(track.id);
+      ref
+          .read(playerControllerProvider.notifier)
+          .syncTrackLikedStatus(track.id, !isLiked);
+    case 'playlist':
+      await showAddToPlaylistDialog(context, ref, track);
+    case 'artist':
+      context.push(
+        '/artist?name=${Uri.encodeQueryComponent(track.artist)}',
+      );
+    case 'lyrics':
+      await ref.read(libraryControllerProvider.notifier).saveTrackToLibrary(track);
+      final current = ref.read(playerControllerProvider).currentTrack;
+      if (current?.id != track.id) {
+        await ref.read(playerControllerProvider.notifier).playTrack(
+              track,
+              contextQueue: contextQueue,
+            );
+      }
+      if (!ref.read(playerControllerProvider).showLyricsPanel) {
+        ref.read(playerControllerProvider.notifier).toggleLyricsPanel();
+      }
+    case 'copy':
+      await Clipboard.setData(
+        ClipboardData(text: '${track.artist} - ${track.title}'),
+      );
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nome da música copiado!')),
+        );
+      }
+    case 'remove_playlist':
+      if (playlistId != null) {
+        await ref
+            .read(libraryControllerProvider.notifier)
+            .removeTrackFromPlaylist(playlistId, track.id);
+      }
+  }
+}
+
+class _CtxItem extends StatelessWidget {
+  const _CtxItem(this.icon, this.label, {this.destructive = false});
+
+  final IconData icon;
+  final String label;
+  final bool destructive;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = destructive ? const Color(0xFFFF5C77) : null;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 18, color: color),
+        const SizedBox(width: 10),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w600,
+            color: color,
+          ),
+        ),
+      ],
+    );
+  }
+}
 
 Future<void> showTrackActionSheet(
   BuildContext context,
@@ -86,6 +410,16 @@ Future<void> showTrackActionSheet(
                   );
                 },
               ),
+              ListTile(
+                leading: const Icon(Icons.person_search_rounded),
+                title: const Text('Ir para o perfil do artista'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  context.push(
+                    '/artist?name=${Uri.encodeQueryComponent(track.artist)}',
+                  );
+                },
+              ),
               if (ref.read(jamControllerProvider).isInRoom)
                 ListTile(
                   leading: Icon(
@@ -129,6 +463,9 @@ Future<void> showTrackActionSheet(
                 ),
                 onTap: () async {
                   Navigator.pop(ctx);
+                  await ref
+                      .read(libraryControllerProvider.notifier)
+                      .saveTrackToLibrary(track);
                   await ref
                       .read(libraryControllerProvider.notifier)
                       .toggleLike(track.id);

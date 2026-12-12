@@ -147,9 +147,21 @@ function mapDeezerArtist(item) {
     id: String(item.id),
     name: item.name || 'Artista',
     pictureUrl:
-      item.picture_medium || item.picture_big || null,
+      item.picture_big || item.picture_medium || item.picture_xl || null,
+    bannerUrl:
+      item.picture_xl || item.picture_big || item.picture_medium || null,
     fans: item.nb_fan || 0,
     albums: item.nb_album || 0,
+  };
+}
+
+function mapDeezerAlbum(item) {
+  return {
+    id: String(item.id),
+    title: item.title || 'Álbum',
+    coverUrl: item.cover_big || item.cover_medium || item.cover || null,
+    releaseDate: item.release_date || '',
+    recordType: item.record_type || 'album',
   };
 }
 
@@ -268,37 +280,105 @@ async function searchStudioArtists(query, limit = 5) {
   return artists;
 }
 
-async function fetchArtistTopTracks(artistId, limit = 10) {
+async function fetchArtistTopTracks(artistId, limit = 15) {
   const cached = artistCache.get(String(artistId));
   if (cached && Date.now() < cached.expiresAt) {
     return cached.payload;
   }
 
-  const [artistResp, topResp] = await Promise.all([
-    fetch(`https://api.deezer.com/artist/${encodeURIComponent(artistId)}`),
-    fetch(`https://api.deezer.com/artist/${encodeURIComponent(artistId)}/top?limit=${limit}`),
+  const encId = encodeURIComponent(artistId);
+  const [artistResp, topResp, albumsResp, relatedResp] = await Promise.all([
+    fetch(`https://api.deezer.com/artist/${encId}`).catch(() => null),
+    fetch(`https://api.deezer.com/artist/${encId}/top?limit=${limit}`).catch(() => null),
+    fetch(`https://api.deezer.com/artist/${encId}/albums?limit=12`).catch(() => null),
+    fetch(`https://api.deezer.com/artist/${encId}/related?limit=8`).catch(() => null),
   ]);
 
   let artist = null;
-  if (artistResp.ok) {
+  if (artistResp && artistResp.ok) {
     const aData = await artistResp.json();
     if (aData && aData.id) artist = mapDeezerArtist(aData);
   }
 
   let topTracks = [];
-  if (topResp.ok) {
+  if (topResp && topResp.ok) {
     const tData = await topResp.json();
     topTracks = (tData?.data || []).map(mapDeezerTrack);
   }
 
-  const payload = { artist, topTracks };
-  if (topTracks.length > 0) {
+  let albums = [];
+  if (albumsResp && albumsResp.ok) {
+    const alData = await albumsResp.json();
+    albums = (alData?.data || []).map(mapDeezerAlbum);
+  }
+
+  let relatedArtists = [];
+  if (relatedResp && relatedResp.ok) {
+    const rData = await relatedResp.json();
+    relatedArtists = (rData?.data || []).map(mapDeezerArtist);
+  }
+
+  const payload = { artist, topTracks, albums, relatedArtists };
+  if (artist || topTracks.length > 0) {
     artistCache.set(String(artistId), {
       payload,
       expiresAt: Date.now() + CACHE_TTL_MS * 2,
     });
   }
   return payload;
+}
+
+let featuredArtistsCache = null;
+async function fetchFeaturedArtists() {
+  if (featuredArtistsCache && Date.now() < featuredArtistsCache.expiresAt) {
+    return featuredArtistsCache.artists;
+  }
+  const seen = new Set();
+  const list = [];
+
+  // Pull real trending artists from Deezer Chart + curated Brazilian favorites
+  try {
+    const chartResp = await fetch('https://api.deezer.com/chart/0/artists?limit=12');
+    if (chartResp.ok) {
+      const data = await chartResp.json();
+      for (const item of data?.data || []) {
+        const a = mapDeezerArtist(item);
+        if (!seen.has(a.id)) {
+          seen.add(a.id);
+          list.push(a);
+        }
+      }
+    }
+  } catch (_) {}
+
+  const brSeeds = [
+    'Matuê',
+    'Henrique & Juliano',
+    'Marília Mendonça',
+    'Toque Dez',
+    'Heitor Costa',
+    'Grupo Menos É Mais',
+    'Veigh',
+    'The Weeknd',
+  ];
+  const seedResults = await Promise.all(
+    brSeeds.map((name) => searchStudioArtists(name, 1).catch(() => [])),
+  );
+  const prioritized = [];
+  for (const res of seedResults) {
+    if (res[0] && !seen.has(res[0].id)) {
+      seen.add(res[0].id);
+      prioritized.push(res[0]);
+    }
+  }
+  const finalArtists = [...prioritized, ...list].slice(0, 14);
+  if (finalArtists.length > 0) {
+    featuredArtistsCache = {
+      artists: finalArtists,
+      expiresAt: Date.now() + 1000 * 60 * 60,
+    };
+  }
+  return finalArtists;
 }
 
 async function fetchRadioTracks(artistName, title, excludeIds = []) {
@@ -1249,11 +1329,47 @@ function cleanupStaleJamRooms() {
   }
 }
 
+const JAM_MEMBER_TIMEOUT_MS = 12000; // Auto-remove members 12s after closing app
+
+function pruneInactiveJamMembers(room) {
+  const now = Date.now();
+  let changed = false;
+  for (const [id, m] of room.memberMap.entries()) {
+    if (now - (m.lastSeenMs || 0) > JAM_MEMBER_TIMEOUT_MS) {
+      room.memberMap.delete(id);
+      changed = true;
+    }
+  }
+  // If host dropped out and another member is still active, promote next member
+  if (room.memberMap.size > 0 && !room.memberMap.has(room.hostId)) {
+    const nextHost = room.memberMap.values().next().value;
+    if (nextHost) {
+      room.hostId = nextHost.id;
+      room.hostName = nextHost.name;
+      nextHost.isHost = true;
+      changed = true;
+    }
+  }
+  if (changed) {
+    room.version += 1;
+    room.updatedAt = now;
+  }
+}
+
 function serializeJamRoom(room) {
+  pruneInactiveJamMembers(room);
+  const memberProfiles = [...room.memberMap.values()].map((m) => ({
+    id: m.id,
+    name: m.name,
+    photoUrl: m.photoUrl || null,
+    isHost: m.id === room.hostId,
+  }));
   return {
     code: room.code,
+    hostId: room.hostId,
     hostName: room.hostName,
-    members: room.members,
+    members: memberProfiles.map((m) => m.name),
+    memberProfiles,
     currentTrack: room.currentTrack,
     isPlaying: room.isPlaying,
     positionMs: room.positionMs,
@@ -1855,19 +1971,31 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // --- ZYNK JAM (LISTEN TOGETHER ROOMS) ---
+    // --- ZYNK JAM (LISTEN TOGETHER ROOMS WITH AVATARS & REAL PRESENCE) ---
     if (url.pathname === '/api/jam/create' && req.method === 'POST') {
       cleanupStaleJamRooms();
       const body = await readJsonBody(req);
       const hostName = String(body.hostName || 'Anfitrião').trim() || 'Anfitrião';
+      const hostId = String(body.hostId || `u_${hostName.toLowerCase()}`).trim();
+      const hostPhotoUrl = body.hostPhotoUrl ? String(body.hostPhotoUrl).trim() : null;
       let code = generateJamCode();
       while (jamRooms.has(code)) code = generateJamCode();
 
       const now = Date.now();
+      const memberMap = new Map();
+      memberMap.set(hostId, {
+        id: hostId,
+        name: hostName,
+        photoUrl: hostPhotoUrl,
+        isHost: true,
+        lastSeenMs: now,
+      });
+
       const room = {
         code,
+        hostId,
         hostName,
-        members: [hostName],
+        memberMap,
         currentTrack: body.currentTrack || null,
         isPlaying: Boolean(body.isPlaying),
         positionMs: Number(body.positionMs || 0),
@@ -1892,16 +2020,66 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (!action && req.method === 'GET') {
-        sendJson(res, 200, serializeJamRoom(room));
+        const mId = (url.searchParams.get('memberId') || '').trim();
+        const mName = (url.searchParams.get('userName') || '').trim();
+        if (mId && room.memberMap.has(mId)) {
+          const existing = room.memberMap.get(mId);
+          existing.lastSeenMs = Date.now();
+          if (mName) existing.name = mName;
+        }
+        const serialized = serializeJamRoom(room);
+        if (room.memberMap.size === 0) {
+          jamRooms.delete(code);
+          sendJson(res, 404, { error: `Sala "${code}" encerrada.` });
+          return;
+        }
+        sendJson(res, 200, serialized);
+        return;
+      }
+
+      if (action === 'sync' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const mId = String(body.memberId || '').trim();
+        const mName = String(body.userName || '').trim();
+        const mPhoto = body.photoUrl !== undefined ? (body.photoUrl ? String(body.photoUrl).trim() : null) : undefined;
+        if (mId) {
+          const existing = room.memberMap.get(mId);
+          if (existing) {
+            existing.lastSeenMs = Date.now();
+            if (mName) existing.name = mName;
+            if (mPhoto !== undefined) existing.photoUrl = mPhoto;
+          } else if (mName) {
+            room.memberMap.set(mId, {
+              id: mId,
+              name: mName,
+              photoUrl: mPhoto || null,
+              isHost: mId === room.hostId,
+              lastSeenMs: Date.now(),
+            });
+          }
+        }
+        const serialized = serializeJamRoom(room);
+        if (room.memberMap.size === 0) {
+          jamRooms.delete(code);
+          sendJson(res, 404, { error: `Sala "${code}" encerrada.` });
+          return;
+        }
+        sendJson(res, 200, serialized);
         return;
       }
 
       if (action === 'join' && req.method === 'POST') {
         const body = await readJsonBody(req);
         const userName = String(body.userName || 'Convidado').trim() || 'Convidado';
-        if (!room.members.includes(userName)) {
-          room.members.push(userName);
-        }
+        const memberId = String(body.memberId || `u_${userName.toLowerCase()}`).trim();
+        const photoUrl = body.photoUrl ? String(body.photoUrl).trim() : null;
+        room.memberMap.set(memberId, {
+          id: memberId,
+          name: userName,
+          photoUrl,
+          isHost: memberId === room.hostId,
+          lastSeenMs: Date.now(),
+        });
         room.version += 1;
         room.updatedAt = Date.now();
         sendJson(res, 200, serializeJamRoom(room));
@@ -1910,13 +2088,26 @@ const server = http.createServer(async (req, res) => {
 
       if (action === 'state' && req.method === 'POST') {
         const body = await readJsonBody(req);
+        const now = Date.now();
+        const mId = String(body.memberId || room.hostId).trim();
+        const existing = room.memberMap.get(mId);
+        if (existing) {
+          existing.lastSeenMs = now;
+          if (body.userName) {
+            existing.name = String(body.userName).trim();
+            if (mId === room.hostId) room.hostName = existing.name;
+          }
+          if (body.photoUrl !== undefined) {
+            existing.photoUrl = body.photoUrl ? String(body.photoUrl).trim() : null;
+          }
+        }
         if (body.currentTrack !== undefined) room.currentTrack = body.currentTrack;
         if (body.isPlaying !== undefined) room.isPlaying = Boolean(body.isPlaying);
         if (body.positionMs !== undefined) room.positionMs = Number(body.positionMs || 0);
         if (Array.isArray(body.sharedQueue)) room.sharedQueue = body.sharedQueue;
-        room.stateTimestampMs = Date.now();
+        room.stateTimestampMs = now;
         room.version += 1;
-        room.updatedAt = Date.now();
+        room.updatedAt = now;
         sendJson(res, 200, serializeJamRoom(room));
         return;
       }
@@ -1934,11 +2125,19 @@ const server = http.createServer(async (req, res) => {
 
       if (action === 'leave' && req.method === 'POST') {
         const body = await readJsonBody(req);
+        const memberId = String(body.memberId || '').trim();
         const userName = String(body.userName || '').trim();
-        room.members = room.members.filter((m) => m !== userName);
+        if (memberId && room.memberMap.has(memberId)) {
+          room.memberMap.delete(memberId);
+        } else if (userName) {
+          for (const [k, v] of room.memberMap.entries()) {
+            if (v.name === userName) room.memberMap.delete(k);
+          }
+        }
+        pruneInactiveJamMembers(room);
         room.version += 1;
         room.updatedAt = Date.now();
-        if (room.members.length === 0) {
+        if (room.memberMap.size === 0) {
           jamRooms.delete(code);
         }
         sendJson(res, 200, { ok: true });
@@ -2023,13 +2222,36 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (url.pathname === '/api/featured-artists') {
+      const artists = await fetchFeaturedArtists();
+      sendJson(res, 200, { artists });
+      return;
+    }
+
+    if (url.pathname === '/api/artist-by-name') {
+      const name = (url.searchParams.get('name') || '').trim();
+      if (!name) {
+        sendJson(res, 400, { error: 'Nome do artista obrigatório.' });
+        return;
+      }
+      const primaryName = name.split(/[,;&]|\bfeat\.?\b|\bft\.?\b|\bpart\.?\b/i)[0].trim() || name;
+      const matches = await searchStudioArtists(primaryName, 3);
+      if (matches.length === 0) {
+        sendJson(res, 404, { error: `Artista "${name}" não encontrado.` });
+        return;
+      }
+      const data = await fetchArtistTopTracks(matches[0].id, 15);
+      sendJson(res, 200, data);
+      return;
+    }
+
     if (url.pathname.startsWith('/api/artist/')) {
       const artistId = url.pathname.replace('/api/artist/', '').trim();
       if (!artistId) {
         sendJson(res, 400, { error: 'Artist ID obrigatório.' });
         return;
       }
-      const data = await fetchArtistTopTracks(artistId, 12);
+      const data = await fetchArtistTopTracks(artistId, 15);
       sendJson(res, 200, data);
       return;
     }

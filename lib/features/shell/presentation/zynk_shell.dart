@@ -6,9 +6,11 @@ import '../../../app/theme/zynk_theme.dart';
 import '../../../core/widgets/playlist_cover.dart';
 import '../../../core/widgets/track_action_menu.dart';
 import '../../../core/widgets/update_dialog.dart';
+import '../../../core/widgets/user_avatar.dart';
 import '../../../core/widgets/zynk_logo.dart';
 import '../../../services/sources/zynk_backend_service.dart';
 import '../../auth/controller/auth_controller.dart';
+import '../../auth/presentation/edit_profile_dialog.dart';
 import '../../jam/controller/jam_controller.dart';
 import '../../jam/presentation/jam_dialog.dart';
 import '../../library/controller/library_controller.dart';
@@ -206,27 +208,35 @@ class ZynkShell extends ConsumerWidget {
                             itemCount: library.playlists.length,
                             itemBuilder: (_, index) {
                               final pl = library.playlists[index];
-                              return ListTile(
-                                dense: true,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
+                              final plTracks = library.tracksForPlaylist(pl);
+                              return PlaylistContextMenuRegion(
+                                playlist: pl,
+                                tracks: plTracks,
+                                onDelete: () => ref
+                                    .read(libraryControllerProvider.notifier)
+                                    .deletePlaylist(pl.id),
+                                child: ListTile(
+                                  dense: true,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  leading: PlaylistCover(
+                                    playlist: pl,
+                                    tracks: plTracks,
+                                    width: 28,
+                                    height: 28,
+                                    borderRadius: 7,
+                                    iconSize: 16,
+                                  ),
+                                  title: Text(
+                                    pl.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 13.5),
+                                  ),
+                                  onTap: () =>
+                                      context.go('/library?playlist=${pl.id}'),
                                 ),
-                                leading: PlaylistCover(
-                                  playlist: pl,
-                                  tracks: library.tracksForPlaylist(pl),
-                                  width: 28,
-                                  height: 28,
-                                  borderRadius: 7,
-                                  iconSize: 16,
-                                ),
-                                title: Text(
-                                  pl.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 13.5),
-                                ),
-                                onTap: () =>
-                                    context.go('/library?playlist=${pl.id}'),
                               );
                             },
                           ),
@@ -300,16 +310,51 @@ class ZynkShell extends ConsumerWidget {
                                   size: 18,
                                   color: jam.isInRoom ? themeState.accent : null,
                                 ),
-                                label: Text(
-                                  jam.isInRoom
-                                      ? '${jam.roomCode} • ${jam.members.length}'
-                                      : 'Zynk Jam',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 12.5,
-                                    color:
-                                        jam.isInRoom ? themeState.accent : null,
-                                  ),
+                                label: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      jam.isInRoom
+                                          ? '${jam.roomCode} • ${jam.members.length}'
+                                          : 'Zynk Jam',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 12.5,
+                                        color: jam.isInRoom
+                                            ? themeState.accent
+                                            : null,
+                                      ),
+                                    ),
+                                    if (jam.isInRoom &&
+                                        jam.members.isNotEmpty) ...[
+                                      const SizedBox(width: 8),
+                                      SizedBox(
+                                        width: (jam.members.take(3).length * 14.0) + 10,
+                                        height: 22,
+                                        child: Stack(
+                                          children: [
+                                            for (var i = 0;
+                                                i < jam.members.take(3).length;
+                                                i++)
+                                              Positioned(
+                                                left: i * 14.0,
+                                                child: ZynkUserAvatar(
+                                                  photoUrl:
+                                                      jam.members[i].photoUrl,
+                                                  initials:
+                                                      jam.members[i].initials,
+                                                  accent: themeState.accent,
+                                                  radius: 10,
+                                                  borderColor: themeState
+                                                      .preset.surface,
+                                                  borderWidth: 1.5,
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ],
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -322,57 +367,21 @@ class ZynkShell extends ConsumerWidget {
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              InkWell(
-                                borderRadius: BorderRadius.circular(24),
-                                onTap: () => context.go('/settings'),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: themeState.preset.surface,
-                                    borderRadius: BorderRadius.circular(24),
-                                    border: Border.all(
-                                      color: themeState.preset.border,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      CircleAvatar(
-                                        radius: 13,
-                                        backgroundColor: themeState.accent
-                                            .withValues(alpha: 0.25),
-                                        backgroundImage: (auth.user?.photoUrl !=
-                                                    null &&
-                                                auth.user!.photoUrl!
-                                                    .startsWith('http'))
-                                            ? NetworkImage(auth.user!.photoUrl!)
-                                            : null,
-                                        child: (auth.user?.photoUrl != null &&
-                                                auth.user!.photoUrl!
-                                                    .startsWith('http'))
-                                            ? null
-                                            : Text(
-                                                auth.user?.initials ?? 'ZM',
-                                                style: TextStyle(
-                                                  fontSize: 10.5,
-                                                  fontWeight: FontWeight.w800,
-                                                  color: themeState.accent,
-                                                ),
-                                              ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        auth.user?.displayName ?? 'Convidado',
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                          fontSize: 13,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
+                              _ClickableProfileButton(
+                                displayName:
+                                    auth.user?.displayName ?? 'Convidado',
+                                initials: auth.user?.initials ?? 'ZM',
+                                photoUrl: auth.user?.photoUrl,
+                                accent: themeState.accent,
+                                surface: themeState.preset.surfaceElevated,
+                                border: themeState.preset.border,
+                                onEditProfile: () =>
+                                    showEditProfileDialog(context, ref),
+                                onOpenSettings: () => context.go('/settings'),
+                                onOpenRecap: () => context.go('/recap'),
+                                onSignOut: () => ref
+                                    .read(authControllerProvider.notifier)
+                                    .signOut(),
                               ),
                             ],
                           ),
@@ -538,6 +547,175 @@ class _SidebarNavItem extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ClickableProfileButton extends StatefulWidget {
+  const _ClickableProfileButton({
+    required this.displayName,
+    required this.initials,
+    required this.photoUrl,
+    required this.accent,
+    required this.surface,
+    required this.border,
+    required this.onEditProfile,
+    required this.onOpenSettings,
+    required this.onOpenRecap,
+    required this.onSignOut,
+  });
+
+  final String displayName;
+  final String initials;
+  final String? photoUrl;
+  final Color accent;
+  final Color surface;
+  final Color border;
+  final VoidCallback onEditProfile;
+  final VoidCallback onOpenSettings;
+  final VoidCallback onOpenRecap;
+  final VoidCallback onSignOut;
+
+  @override
+  State<_ClickableProfileButton> createState() =>
+      _ClickableProfileButtonState();
+}
+
+class _ClickableProfileButtonState extends State<_ClickableProfileButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: PopupMenuButton<String>(
+        tooltip: 'Menu do perfil',
+        offset: const Offset(0, 44),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        onSelected: (value) {
+          switch (value) {
+            case 'edit':
+              widget.onEditProfile();
+            case 'settings':
+              widget.onOpenSettings();
+            case 'recap':
+              widget.onOpenRecap();
+            case 'logout':
+              widget.onSignOut();
+          }
+        },
+        itemBuilder: (_) => const [
+          PopupMenuItem(
+            value: 'edit',
+            child: Row(
+              children: [
+                Icon(Icons.edit_rounded, size: 18),
+                SizedBox(width: 10),
+                Text(
+                  'Editar perfil (foto & nome)',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
+          PopupMenuItem(
+            value: 'recap',
+            child: Row(
+              children: [
+                Icon(Icons.auto_graph_rounded, size: 18),
+                SizedBox(width: 10),
+                Text('Meu Recap'),
+              ],
+            ),
+          ),
+          PopupMenuItem(
+            value: 'settings',
+            child: Row(
+              children: [
+                Icon(Icons.palette_rounded, size: 18),
+                SizedBox(width: 10),
+                Text('Temas & Ajustes'),
+              ],
+            ),
+          ),
+          PopupMenuDivider(height: 8),
+          PopupMenuItem(
+            value: 'logout',
+            child: Row(
+              children: [
+                Icon(
+                  Icons.logout_rounded,
+                  size: 18,
+                  color: Color(0xFFFF5C77),
+                ),
+                SizedBox(width: 10),
+                Text(
+                  'Sair / Trocar conta',
+                  style: TextStyle(
+                    color: Color(0xFFFF5C77),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.fromLTRB(6, 5, 10, 5),
+          decoration: BoxDecoration(
+            color: _hovered
+                ? widget.accent.withValues(alpha: 0.14)
+                : widget.surface,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: _hovered ? widget.accent : widget.border,
+              width: _hovered ? 1.4 : 1.0,
+            ),
+            boxShadow: _hovered
+                ? [
+                    BoxShadow(
+                      color: widget.accent.withValues(alpha: 0.2),
+                      blurRadius: 12,
+                      offset: const Offset(0, 3),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ZynkUserAvatar(
+                photoUrl: widget.photoUrl,
+                initials: widget.initials,
+                accent: widget.accent,
+                radius: 14,
+              ),
+              const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 130),
+                child: Text(
+                  widget.displayName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 18,
+                color: _hovered ? widget.accent : null,
+              ),
+            ],
           ),
         ),
       ),

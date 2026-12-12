@@ -5,10 +5,12 @@ import 'package:intl/intl.dart';
 import '../../../app/theme/theme_presets.dart';
 import '../../../app/theme/zynk_theme.dart';
 import '../../../core/widgets/update_dialog.dart';
+import '../../../core/widgets/user_avatar.dart';
 import '../../../core/widgets/zynk_logo.dart';
 import '../../../services/sources/zynk_backend_service.dart';
 import '../../../services/sync/cloud_sync_service.dart';
 import '../../auth/controller/auth_controller.dart';
+import '../../auth/presentation/edit_profile_dialog.dart';
 import '../../library/controller/library_controller.dart';
 import '../../recap/controller/recap_controller.dart';
 
@@ -57,11 +59,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               children: [
                 Row(
                   children: [
-                    _UserAvatar(
-                      photoUrl: user?.photoUrl,
-                      initials: user?.initials ?? 'ZM',
-                      accent: themeState.accent,
-                      radius: 26,
+                    InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () => showEditProfileDialog(context, ref),
+                      child: ZynkUserAvatar(
+                        photoUrl: user?.photoUrl,
+                        initials: user?.initials ?? 'ZM',
+                        accent: themeState.accent,
+                        radius: 26,
+                      ),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -86,11 +92,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ],
                       ),
                     ),
-                    OutlinedButton.icon(
-                      onPressed: () =>
-                          ref.read(authControllerProvider.notifier).signOut(),
-                      icon: const Icon(Icons.logout_rounded, size: 18),
-                      label: const Text('Sair / Trocar conta'),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        FilledButton.tonalIcon(
+                          onPressed: () => showEditProfileDialog(context, ref),
+                          icon: const Icon(Icons.edit_rounded, size: 17),
+                          label: const Text('Editar perfil'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => ref
+                              .read(authControllerProvider.notifier)
+                              .signOut(),
+                          icon: const Icon(Icons.logout_rounded, size: 18),
+                          label: const Text('Sair / Trocar conta'),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -614,40 +632,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _UserAvatar extends StatelessWidget {
-  const _UserAvatar({
-    required this.photoUrl,
-    required this.initials,
-    required this.accent,
-    required this.radius,
-  });
-
-  final String? photoUrl;
-  final String initials;
-  final Color accent;
-  final double radius;
-
-  @override
-  Widget build(BuildContext context) {
-    final hasPhoto = photoUrl != null && photoUrl!.startsWith('http');
-    return CircleAvatar(
-      radius: radius,
-      backgroundColor: accent.withValues(alpha: 0.2),
-      backgroundImage: hasPhoto ? NetworkImage(photoUrl!) : null,
-      child: hasPhoto
-          ? null
-          : Text(
-              initials,
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: radius * 0.65,
-                color: accent,
-              ),
-            ),
     );
   }
 }

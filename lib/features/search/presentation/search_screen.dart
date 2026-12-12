@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/zynk_theme.dart';
@@ -11,6 +12,7 @@ import '../../../core/widgets/source_badge.dart';
 import '../../../core/widgets/track_action_menu.dart';
 import '../../../core/widgets/track_artwork.dart';
 import '../../../services/sources/zynk_backend_service.dart';
+import '../../artist/controller/artist_social_controller.dart';
 import '../../library/controller/library_controller.dart';
 import '../../player/controller/player_controller.dart';
 
@@ -73,6 +75,15 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           query,
           sourceFilter: _sourceFilter == MusicSource.local ? null : _sourceFilter,
         );
+    final matched = ref.read(libraryControllerProvider).remoteTopArtist;
+    if (matched != null && query.trim().length >= 3) {
+      ref.read(recentArtistSearchesProvider.notifier).recordArtist(matched);
+    }
+  }
+
+  void _openArtistProfile(ArtistProfile artist) {
+    ref.read(recentArtistSearchesProvider.notifier).recordArtist(artist);
+    context.push('/artist/${artist.id}');
   }
 
   Future<void> _playRemoteTrack(Track track, List<Track> queue) async {
@@ -89,6 +100,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       playerControllerProvider.select((s) => s.currentTrack?.id),
     );
     final themeState = ref.watch(zynkThemeProvider);
+    final recentArtists = ref.watch(recentArtistSearchesProvider);
+    final followedArtists = ref.watch(followedArtistsProvider);
+    final featuredArtistsAsync = ref.watch(featuredArtistsProvider);
     final query = _ctrl.text.trim().toLowerCase();
 
     final localMatches = library.tracks.where((track) {
@@ -187,9 +201,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                       backgroundColor: selected
                           ? themeState.accent.withValues(alpha: 0.22)
                           : null,
-                      onPressed: () => ref
-                          .read(libraryControllerProvider.notifier)
-                          .selectArtistSpotlight(artist),
+                      onPressed: () => _openArtistProfile(artist),
                     ),
                   );
                 }),
@@ -250,34 +262,125 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         ],
         const SizedBox(height: 22),
 
-        // Quick browse tiles when search bar is empty
+        // Rich visual Search Home when search bar is empty
         if (query.isEmpty) ...[
+          // 1. Recent searched artists/bands with photos & delete button
+          if (recentArtists.isNotEmpty) ...[
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Buscas recentes',
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleLarge
+                      ?.copyWith(fontWeight: FontWeight.w800),
+                ),
+                TextButton.icon(
+                  onPressed: () => ref
+                      .read(recentArtistSearchesProvider.notifier)
+                      .clearAll(),
+                  icon: const Icon(Icons.delete_sweep_rounded, size: 17),
+                  label: const Text('Limpar histórico'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 196,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: recentArtists.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 14),
+                itemBuilder: (context, index) {
+                  final artist = recentArtists[index];
+                  return _SearchArtistCard(
+                    artist: artist,
+                    accent: themeState.accent,
+                    surface: themeState.preset.surface,
+                    border: themeState.preset.border,
+                    secondaryText: themeState.preset.textSecondary,
+                    onTap: () => _openArtistProfile(artist),
+                    onRemove: () => ref
+                        .read(recentArtistSearchesProvider.notifier)
+                        .removeArtist(artist.id),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 26),
+          ],
+
+          // 2. Followed Artists
+          if (followedArtists.isNotEmpty) ...[
+            Text(
+              'Artistas que você segue',
+              style: Theme.of(context)
+                  .textTheme
+                  .titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 196,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: followedArtists.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 14),
+                itemBuilder: (context, index) {
+                  final artist = followedArtists[index];
+                  return _SearchArtistCard(
+                    artist: artist,
+                    accent: themeState.accent,
+                    surface: themeState.preset.surface,
+                    border: themeState.preset.border,
+                    secondaryText: themeState.preset.textSecondary,
+                    showFollowingBadge: true,
+                    onTap: () => _openArtistProfile(artist),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 26),
+          ],
+
+          // 3. Featured / Trending Artists with real HD photos!
           Text(
-            'Buscas Rápidas',
-            style: Theme.of(context).textTheme.titleMedium,
+            'Explorar artistas em alta',
+            style: Theme.of(context)
+                .textTheme
+                .titleLarge
+                ?.copyWith(fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: const [
-              _MoodTile(label: 'Marília Mendonça', color: Color(0xFFEC4899)),
-              _MoodTile(label: 'Matuê', color: Color(0xFF9D6BFF)),
-              _MoodTile(label: 'The Weeknd', color: Color(0xFFFF3B5C)),
-              _MoodTile(label: 'Henrique & Juliano', color: Color(0xFFFF8A00)),
-              _MoodTile(label: 'Billie Eilish', color: Color(0xFF1DB954)),
-              _MoodTile(label: 'Veigh', color: Color(0xFF00E5FF)),
-            ].map((tile) {
-              return InkWell(
-                borderRadius: BorderRadius.circular(16),
-                onTap: () {
-                  _ctrl.text = tile.label;
-                  setState(() {});
-                  _runOnlineSearch(tile.label);
-                },
-                child: tile,
+          featuredArtistsAsync.when(
+            loading: () => const SizedBox(
+              height: 196,
+              child: Center(child: CircularProgressIndicator()),
+            ),
+            error: (_, _) => const SizedBox.shrink(),
+            data: (featured) {
+              if (featured.isEmpty) return const SizedBox.shrink();
+              return SizedBox(
+                height: 196,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: featured.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 14),
+                  itemBuilder: (context, index) {
+                    final artist = featured[index];
+                    return _SearchArtistCard(
+                      artist: artist,
+                      accent: themeState.accent,
+                      surface: themeState.preset.surface,
+                      border: themeState.preset.border,
+                      secondaryText: themeState.preset.textSecondary,
+                      onTap: () => _openArtistProfile(artist),
+                    );
+                  },
+                ),
               );
-            }).toList(),
+            },
           ),
           const SizedBox(height: 26),
         ],
@@ -287,11 +390,18 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           LayoutBuilder(
             builder: (context, constraints) {
               final isWide = constraints.maxWidth >= 820;
+              final isFollowingTop =
+                  followedArtists.any((a) => a.id == topArtist.id);
               final artistCard = _ArtistSpotlightCard(
                 artist: topArtist,
                 accent: themeState.accent,
                 isLoading: library.isLoadingArtist,
                 hasTracks: topArtistTracks.isNotEmpty,
+                isFollowing: isFollowingTop,
+                onOpenProfile: () => _openArtistProfile(topArtist),
+                onToggleFollow: () => ref
+                    .read(followedArtistsProvider.notifier)
+                    .toggleFollow(topArtist),
                 onPlayAll: () {
                   if (topArtistTracks.isNotEmpty) {
                     _playRemoteTrack(topArtistTracks.first, topArtistTracks);
@@ -384,9 +494,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
-                      onTap: () => ref
-                          .read(libraryControllerProvider.notifier)
-                          .selectArtistSpotlight(artist),
+                      onTap: () => _openArtistProfile(artist),
                       child: Padding(
                         padding: const EdgeInsets.all(10),
                         child: Column(
@@ -454,21 +562,25 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           const SizedBox(height: 10),
           ...remoteMatches.map((track) {
             final isCurrent = currentTrackId == track.id;
-            return _SearchTrackRow(
+            return TrackContextMenuRegion(
               track: track,
-              isCurrent: isCurrent,
-              onPlay: () => _playRemoteTrack(track, remoteMatches),
-              onPlayNext: () {
-                ref.read(playerControllerProvider.notifier).playNext(track);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('"${track.title}" tocará a seguir.')),
-                );
-              },
-              onMore: () => showTrackActionSheet(
-                context,
-                ref,
-                track,
-                contextQueue: remoteMatches,
+              contextQueue: remoteMatches,
+              child: _SearchTrackRow(
+                track: track,
+                isCurrent: isCurrent,
+                onPlay: () => _playRemoteTrack(track, remoteMatches),
+                onPlayNext: () {
+                  ref.read(playerControllerProvider.notifier).playNext(track);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('"${track.title}" tocará a seguir.')),
+                  );
+                },
+                onMore: () => showTrackActionSheet(
+                  context,
+                  ref,
+                  track,
+                  contextQueue: remoteMatches,
+                ),
               ),
             );
           }),
@@ -499,23 +611,27 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           else
             ...localMatches.map((track) {
               final isCurrent = currentTrackId == track.id;
-              return _SearchTrackRow(
+              return TrackContextMenuRegion(
                 track: track,
-                isCurrent: isCurrent,
-                onPlay: () => ref
-                    .read(playerControllerProvider.notifier)
-                    .playTrack(track, contextQueue: localMatches),
-                onPlayNext: () {
-                  ref.read(playerControllerProvider.notifier).playNext(track);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('"${track.title}" tocará a seguir.')),
-                  );
-                },
-                onMore: () => showTrackActionSheet(
-                  context,
-                  ref,
-                  track,
-                  contextQueue: localMatches,
+                contextQueue: localMatches,
+                child: _SearchTrackRow(
+                  track: track,
+                  isCurrent: isCurrent,
+                  onPlay: () => ref
+                      .read(playerControllerProvider.notifier)
+                      .playTrack(track, contextQueue: localMatches),
+                  onPlayNext: () {
+                    ref.read(playerControllerProvider.notifier).playNext(track);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('"${track.title}" tocará a seguir.')),
+                    );
+                  },
+                  onMore: () => showTrackActionSheet(
+                    context,
+                    ref,
+                    track,
+                    contextQueue: localMatches,
+                  ),
                 ),
               );
             }),
@@ -531,6 +647,9 @@ class _ArtistSpotlightCard extends StatelessWidget {
     required this.accent,
     required this.isLoading,
     required this.hasTracks,
+    required this.isFollowing,
+    required this.onOpenProfile,
+    required this.onToggleFollow,
     required this.onPlayAll,
     required this.onQueueAll,
   });
@@ -539,113 +658,150 @@ class _ArtistSpotlightCard extends StatelessWidget {
   final Color accent;
   final bool isLoading;
   final bool hasTracks;
+  final bool isFollowing;
+  final VoidCallback onOpenProfile;
+  final VoidCallback onToggleFollow;
   final VoidCallback onPlayAll;
   final VoidCallback onQueueAll;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
-        gradient: LinearGradient(
-          colors: [
-            accent.withValues(alpha: 0.25),
-            Theme.of(context).cardColor,
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+    return InkWell(
+      borderRadius: BorderRadius.circular(22),
+      onTap: onOpenProfile,
+      child: Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          gradient: LinearGradient(
+            colors: [
+              accent.withValues(alpha: 0.25),
+              Theme.of(context).cardColor,
+            ],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          border: Border.all(color: accent.withValues(alpha: 0.4)),
         ),
-        border: Border.all(color: accent.withValues(alpha: 0.4)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              CircleAvatar(
-                radius: 44,
-                backgroundColor: accent.withValues(alpha: 0.2),
-                backgroundImage: artist.pictureUrl != null
-                    ? NetworkImage(artist.pictureUrl!)
-                    : null,
-                child: artist.pictureUrl == null
-                    ? const Icon(Icons.person_rounded, size: 42)
-                    : null,
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: accent.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Text(
-                        'ARTISTA',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1.2,
-                          color: accent,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  radius: 44,
+                  backgroundColor: accent.withValues(alpha: 0.2),
+                  backgroundImage: artist.pictureUrl != null
+                      ? NetworkImage(artist.pictureUrl!)
+                      : null,
+                  child: artist.pictureUrl == null
+                      ? const Icon(Icons.person_rounded, size: 42)
+                      : null,
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Text(
+                          'VER PERFIL • ARTISTA',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.1,
+                            color: accent,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      artist.name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      artist.formattedFans,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            children: [
-              FilledButton.icon(
-                onPressed: !hasTracks || isLoading ? null : onPlayAll,
-                style: FilledButton.styleFrom(
-                  backgroundColor: accent,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(24),
+                      const SizedBox(height: 6),
+                      Text(
+                        artist.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        artist.formattedFans,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
                   ),
                 ),
-                icon: const Icon(Icons.play_arrow_rounded),
-                label: const Text(
-                  'Tocar mais em alta',
-                  style: TextStyle(fontWeight: FontWeight.w800),
-                ),
-              ),
-              OutlinedButton.icon(
-                onPressed: !hasTracks || isLoading ? null : onQueueAll,
-                style: OutlinedButton.styleFrom(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(24),
+              ],
+            ),
+            const SizedBox(height: 18),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  onPressed: !hasTracks || isLoading ? null : onPlayAll,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: accent,
+                    foregroundColor: Colors.black,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                  ),
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: const Text(
+                    'Tocar',
+                    style: TextStyle(fontWeight: FontWeight.w800),
                   ),
                 ),
-                icon: const Icon(Icons.queue_music_rounded, size: 18),
-                label: const Text('Fila'),
-              ),
-            ],
-          ),
-        ],
+                OutlinedButton.icon(
+                  onPressed: onToggleFollow,
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor:
+                        isFollowing ? accent.withValues(alpha: 0.16) : null,
+                    side: BorderSide(
+                      color: isFollowing
+                          ? accent
+                          : Theme.of(context).dividerColor,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                  ),
+                  icon: Icon(
+                    isFollowing
+                        ? Icons.check_rounded
+                        : Icons.person_add_alt_1_rounded,
+                    size: 16,
+                    color: isFollowing ? accent : null,
+                  ),
+                  label: Text(
+                    isFollowing ? 'Seguindo' : 'Seguir',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: isFollowing ? accent : null,
+                    ),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: !hasTracks || isLoading ? null : onQueueAll,
+                  style: OutlinedButton.styleFrom(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                  ),
+                  icon: const Icon(Icons.queue_music_rounded, size: 18),
+                  label: const Text('Fila'),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -844,39 +1000,117 @@ class _SearchTrackRow extends StatelessWidget {
   }
 }
 
-class _MoodTile extends StatelessWidget {
-  const _MoodTile({required this.label, required this.color});
+class _SearchArtistCard extends StatelessWidget {
+  const _SearchArtistCard({
+    required this.artist,
+    required this.accent,
+    required this.surface,
+    required this.border,
+    required this.secondaryText,
+    required this.onTap,
+    this.onRemove,
+    this.showFollowingBadge = false,
+  });
 
-  final String label;
-  final Color color;
+  final ArtistProfile artist;
+  final Color accent;
+  final Color surface;
+  final Color border;
+  final Color secondaryText;
+  final VoidCallback onTap;
+  final VoidCallback? onRemove;
+  final bool showFollowingBadge;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 176,
-      height: 64,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        gradient: LinearGradient(
-          colors: [
-            color.withValues(alpha: 0.72),
-            color.withValues(alpha: 0.25),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        border: Border.all(color: color.withValues(alpha: 0.5)),
-      ),
-      alignment: Alignment.centerLeft,
-      child: Text(
-        label,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.w800,
-          fontSize: 14,
+    return SizedBox(
+      width: 150,
+      child: Material(
+        color: surface,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: border.withValues(alpha: 0.7)),
+            ),
+            child: Stack(
+              children: [
+                Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 102,
+                        height: 102,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.32),
+                              blurRadius: 14,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        child: CircleAvatar(
+                          radius: 51,
+                          backgroundColor: accent.withValues(alpha: 0.2),
+                          backgroundImage: artist.pictureUrl != null
+                              ? NetworkImage(artist.pictureUrl!)
+                              : null,
+                          child: artist.pictureUrl == null
+                              ? const Icon(Icons.person_rounded, size: 42)
+                              : null,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      artist.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      showFollowingBadge ? 'Seguindo' : 'Artista',
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: showFollowingBadge
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: showFollowingBadge ? accent : secondaryText,
+                      ),
+                    ),
+                  ],
+                ),
+                if (onRemove != null)
+                  Positioned(
+                    top: -4,
+                    right: -4,
+                    child: IconButton(
+                      tooltip: 'Remover do histórico',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: onRemove,
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.black.withValues(alpha: 0.45),
+                        foregroundColor: Colors.white,
+                      ),
+                      icon: const Icon(Icons.close_rounded, size: 15),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
     );

@@ -1,11 +1,13 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/theme/zynk_theme.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/source_badge.dart';
 import '../../../core/widgets/stage_mic_icon.dart';
+import '../../../core/widgets/track_action_menu.dart';
 import '../../../core/widgets/track_artwork.dart';
 import '../../library/controller/library_controller.dart';
 import '../controller/player_controller.dart';
@@ -70,48 +72,65 @@ class DesktopPlayerBar extends ConsumerWidget {
                       ),
                     ],
                   )
-                : InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () => openNowPlayingModal(context),
-                    child: Row(
-                      children: [
-                        TrackArtwork(track: track, size: 52, showSourceDot: true),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                track.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 14,
+                : TrackContextMenuRegion(
+                    track: track,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => openNowPlayingModal(context),
+                      child: Row(
+                        children: [
+                          TrackArtwork(track: track, size: 52, showSourceDot: true),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  track.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 14,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 2),
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      track.artist,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: themeState.preset.textSecondary,
+                                const SizedBox(height: 2),
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(4),
+                                        onTap: () => context.push(
+                                          '/artist?name=${Uri.encodeQueryComponent(track.artist)}',
+                                        ),
+                                        child: Text(
+                                          track.artist,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color:
+                                                themeState.preset.textSecondary,
+                                            decoration:
+                                                TextDecoration.underline,
+                                            decorationColor: themeState
+                                                .preset.textSecondary
+                                                .withValues(alpha: 0.4),
+                                          ),
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  SourceBadge(source: track.source, compact: true),
-                                ],
-                              ),
-                            ],
+                                    const SizedBox(width: 8),
+                                    SourceBadge(
+                                      source: track.source,
+                                      compact: true,
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
                         IconButton(
                           tooltip: 'Curtir',
                           onPressed: () async {
@@ -134,6 +153,7 @@ class DesktopPlayerBar extends ConsumerWidget {
                           ),
                         ),
                       ],
+                    ),
                     ),
                   ),
           ),

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/zynk_theme.dart';
 import '../../../core/widgets/source_badge.dart';
+import '../../../core/widgets/track_action_menu.dart';
 import '../../../core/widgets/track_artwork.dart';
 import '../controller/player_controller.dart';
 
@@ -95,45 +96,48 @@ class QueuePanel extends ConsumerWidget {
                     accent: themeState.accent,
                   ),
                   const SizedBox(height: 6),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: themeState.accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: themeState.accent.withValues(alpha: 0.35),
+                  TrackContextMenuRegion(
+                    track: player.currentTrack!,
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: themeState.accent.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: themeState.accent.withValues(alpha: 0.35),
+                        ),
                       ),
-                    ),
-                    child: Row(
-                      children: [
-                        TrackArtwork(track: player.currentTrack!, size: 44),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                player.currentTrack!.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
+                      child: Row(
+                        children: [
+                          TrackArtwork(track: player.currentTrack!, size: 44),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  player.currentTrack!.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
-                              ),
-                              Text(
-                                player.currentTrack!.artist,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            ],
+                                Text(
+                                  player.currentTrack!.artist,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        SourceBadge(
-                          source: player.currentTrack!.source,
-                          compact: true,
-                        ),
-                      ],
+                          SourceBadge(
+                            source: player.currentTrack!.source,
+                            compact: true,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   const SizedBox(height: 18),
@@ -146,30 +150,33 @@ class QueuePanel extends ConsumerWidget {
                   const SizedBox(height: 6),
                   ...List.generate(player.playNextQueue.length, (i) {
                     final track = player.playNextQueue[i];
-                    return ListTile(
-                      dense: true,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                      leading: TrackArtwork(track: track, size: 38),
-                      title: Text(
-                        track.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
+                    return TrackContextMenuRegion(
+                      track: track,
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                        leading: TrackArtwork(track: track, size: 38),
+                        title: Text(
+                          track.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text(
+                          track.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: IconButton(
+                          tooltip: 'Remover',
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: () => notifier.removeFromPlayNext(i),
+                        ),
+                        onTap: () {
+                          notifier.removeFromPlayNext(i);
+                          notifier.playTrack(track);
+                        },
                       ),
-                      subtitle: Text(
-                        track.artist,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: IconButton(
-                        tooltip: 'Remover',
-                        icon: const Icon(Icons.close_rounded, size: 18),
-                        onPressed: () => notifier.removeFromPlayNext(i),
-                      ),
-                      onTap: () {
-                        notifier.removeFromPlayNext(i);
-                        notifier.playTrack(track);
-                      },
                     );
                   }),
                   const SizedBox(height: 16),
@@ -201,9 +208,12 @@ class QueuePanel extends ConsumerWidget {
                     onReorderItem: notifier.reorderUpNext,
                     itemBuilder: (context, index) {
                       final track = player.upNextQueue[index];
-                      return ListTile(
+                      return TrackContextMenuRegion(
                         key: ValueKey('queue_${track.id}_$index'),
-                        dense: true,
+                        track: track,
+                        contextQueue: player.upNextQueue,
+                        child: ListTile(
+                          dense: true,
                         contentPadding:
                             const EdgeInsets.symmetric(horizontal: 6),
                         leading: TrackArtwork(track: track, size: 38),
@@ -237,6 +247,7 @@ class QueuePanel extends ConsumerWidget {
                           notifier.removeFromUpNext(index);
                           notifier.playTrack(track);
                         },
+                      ),
                       );
                     },
                   ),

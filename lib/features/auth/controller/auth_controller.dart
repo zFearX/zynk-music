@@ -163,6 +163,27 @@ class AuthController extends Notifier<AuthState> {
     );
   }
 
+  Future<void> updateProfile({
+    String? displayName,
+    String? photoUrl,
+    bool clearPhoto = false,
+  }) async {
+    final current = state.user;
+    if (current == null) return;
+    final cleanName = (displayName ?? current.displayName).trim();
+    final updated = UserProfile(
+      id: current.id,
+      displayName: cleanName.isEmpty ? current.displayName : cleanName,
+      email: current.email,
+      phone: current.phone,
+      photoUrl: clearPhoto ? null : (photoUrl ?? current.photoUrl),
+      authMethod: current.authMethod,
+      createdAt: current.createdAt,
+    );
+    await _repo.persistUser(updated);
+    state = state.copyWith(user: updated, clearError: true);
+  }
+
   Future<void> signOut() async {
     _googleAttemptId++;
     await _repo.signOut();

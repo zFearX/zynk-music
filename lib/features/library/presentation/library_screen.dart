@@ -381,16 +381,19 @@ class _TrackListSection extends ConsumerWidget {
       children: tracks.map((track) {
         final isCurrent = playingInfo.$1 == track.id;
         final isPlayingNow = isCurrent && playingInfo.$2;
-        return Container(
-          margin: const EdgeInsets.symmetric(vertical: 2),
-          decoration: isCurrent
-              ? BoxDecoration(
-                  color: accent.withValues(alpha: 0.13),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: accent.withValues(alpha: 0.4)),
-                )
-              : null,
-          child: ListTile(
+        return TrackContextMenuRegion(
+          track: track,
+          contextQueue: tracks,
+          child: Container(
+            margin: const EdgeInsets.symmetric(vertical: 2),
+            decoration: isCurrent
+                ? BoxDecoration(
+                    color: accent.withValues(alpha: 0.13),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: accent.withValues(alpha: 0.4)),
+                  )
+                : null,
+            child: ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 8),
             leading: TrackArtwork(track: track, size: 46, showSourceDot: true),
             title: Row(
@@ -465,6 +468,7 @@ class _TrackListSection extends ConsumerWidget {
                 .read(playerControllerProvider.notifier)
                 .playTrack(track, contextQueue: tracks),
           ),
+        ),
         );
       }).toList(),
     );
@@ -717,7 +721,11 @@ class _PlaylistDetailViewState extends ConsumerState<_PlaylistDetailView> {
                         ),
                       )
                     : null,
-                child: ListTile(
+                child: TrackContextMenuRegion(
+                  track: track,
+                  contextQueue: tracks,
+                  playlistId: playlist.id,
+                  child: ListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                   leading: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -832,6 +840,7 @@ class _PlaylistDetailViewState extends ConsumerState<_PlaylistDetailView> {
                   onTap: () => ref
                       .read(playerControllerProvider.notifier)
                       .playTrack(track, contextQueue: tracks),
+                ),
                 ),
               );
             },

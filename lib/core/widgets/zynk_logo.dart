@@ -4,7 +4,7 @@ class ZynkLogo extends StatelessWidget {
   const ZynkLogo({
     super.key,
     this.size = 40,
-    this.borderRadius = 11,
+    this.borderRadius = 20,
   });
 
   final double size;
@@ -17,21 +17,16 @@ class ZynkLogo extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(borderRadius),
-        border: Border.all(
-          color: accent.withValues(alpha: 0.35),
-          width: 1.1,
-        ),
+        shape: BoxShape.circle,
         boxShadow: [
           BoxShadow(
-            color: accent.withValues(alpha: 0.22),
+            color: accent.withValues(alpha: 0.25),
             blurRadius: 12,
             offset: const Offset(0, 3),
           ),
         ],
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(borderRadius - 1),
+      child: ClipOval(
         child: Image.asset(
           'assets/icon/zynk_icon.png',
           fit: BoxFit.cover,

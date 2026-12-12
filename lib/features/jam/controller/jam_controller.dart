@@ -7,11 +7,47 @@ import 'package:http/http.dart' as http;
 import '../../../core/models/music_source.dart';
 import '../../../core/models/track.dart';
 import '../../../services/sources/zynk_backend_service.dart';
+import '../../auth/controller/auth_controller.dart';
 import '../../player/controller/player_controller.dart';
+
+class JamMember {
+  const JamMember({
+    required this.id,
+    required this.name,
+    this.photoUrl,
+    this.isHost = false,
+  });
+
+  final String id;
+  final String name;
+  final String? photoUrl;
+  final bool isHost;
+
+  String get initials {
+    final parts = name.trim().split(RegExp(r'\s+'));
+    if (parts.isEmpty || parts.first.isEmpty) return '?';
+    if (parts.length == 1) {
+      return parts.first
+          .substring(0, parts.first.length >= 2 ? 2 : 1)
+          .toUpperCase();
+    }
+    return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+  }
+
+  factory JamMember.fromMap(Map<String, dynamic> map) {
+    return JamMember(
+      id: (map['id'] ?? '').toString(),
+      name: (map['name'] as String?) ?? 'Ouvinte',
+      photoUrl: map['photoUrl'] as String?,
+      isHost: map['isHost'] == true,
+    );
+  }
+}
 
 class JamState {
   const JamState({
     this.roomCode,
+    this.memberId = '',
     this.hostName = '',
     this.userName = '',
     this.isHost = false,
@@ -22,10 +58,11 @@ class JamState {
   });
 
   final String? roomCode;
+  final String memberId;
   final String hostName;
   final String userName;
   final bool isHost;
-  final List<String> members;
+  final List<JamMember> members;
   final List<Track> sharedQueue;
   final bool isLoading;
   final String? error;
@@ -35,10 +72,11 @@ class JamState {
   JamState copyWith({
     String? roomCode,
     bool clearRoom = false,
+    String? memberId,
     String? hostName,
     String? userName,
     bool? isHost,
-    List<String>? members,
+    List<JamMember>? members,
     List<Track>? sharedQueue,
     bool? isLoading,
     String? error,
@@ -46,6 +84,7 @@ class JamState {
   }) {
     return JamState(
       roomCode: clearRoom ? null : (roomCode ?? this.roomCode),
+      memberId: clearRoom ? '' : (memberId ?? this.memberId),
       hostName: clearRoom ? '' : (hostName ?? this.hostName),
       userName: clearRoom ? '' : (userName ?? this.userName),
       isHost: clearRoom ? false : (isHost ?? this.isHost),
@@ -68,6 +107,28 @@ class JamController extends Notifier<JamState> {
       _syncTimer?.cancel();
     });
     return const JamState();
+  }
+
+  List<JamMember> _parseMembers(Map<String, dynamic> data) {
+    final rawProfiles = data['memberProfiles'] as List<dynamic>?;
+    if (rawProfiles != null) {
+      return rawProfiles
+          .whereType<Map<String, dynamic>>()
+          .map(JamMember.fromMap)
+          .toList();
+    }
+    final hostName = (data['hostName'] as String?) ?? '';
+    final rawNames = (data['members'] as List<dynamic>?) ?? const [];
+    return rawNames
+        .map((n) {
+          final name = n.toString();
+          return JamMember(
+            id: name,
+            name: name,
+            isHost: name == hostName,
+          );
+        })
+        .toList();
   }
 
   Map<String, dynamic> _trackToJson(Track t) => {
@@ -100,19 +161,29 @@ class JamController extends Notifier<JamState> {
     try {
       final baseUrl = ref.read(backendUrlProvider);
       final player = ref.read(playerControllerProvider);
+      final user = ref.read(authControllerProvider).user;
+      final cleanName = hostName.trim().isEmpty
+          ? (user?.displayName ?? 'Você')
+          : hostName.trim();
+      final myId = (user?.id.isNotEmpty == true)
+          ? user!.id
+          : 'u_${DateTime.now().millisecondsSinceEpoch}';
+
       final resp = await http
           .post(
             Uri.parse('$baseUrl/api/jam/create'),
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({
-              'hostName': hostName.trim().isEmpty ? 'Você' : hostName.trim(),
+              'hostId': myId,
+              'hostName': cleanName,
+              'hostPhotoUrl': user?.photoUrl,
               if (player.currentTrack != null)
                 'currentTrack': _trackToJson(player.currentTrack!),
               'isPlaying': player.isPlaying,
               'positionMs': player.position.inMilliseconds,
             }),
           )
-          .timeout(const Duration(seconds: 6));
+          .timeout(const Duration(seconds: 20));
 
       final data = jsonDecode(resp.body) as Map<String, dynamic>;
       if (resp.statusCode != 200) {
@@ -122,10 +193,11 @@ class JamController extends Notifier<JamState> {
       _lastAppliedSharedQueueCount = 0;
       state = JamState(
         roomCode: data['code'] as String,
+        memberId: myId,
         hostName: data['hostName'] as String,
-        userName: data['hostName'] as String,
+        userName: cleanName,
         isHost: true,
-        members: (data['members'] as List<dynamic>).cast<String>(),
+        members: _parseMembers(data),
       );
       _startSyncLoop();
       return true;
@@ -144,21 +216,33 @@ class JamController extends Notifier<JamState> {
   }) async {
     final cleanCode = code.trim().toUpperCase();
     if (cleanCode.isEmpty) {
-      state = state.copyWith(error: 'Digite o código da sala (ex: ZYNK-1234).');
+      state =
+          state.copyWith(error: 'Digite o código da sala (ex: ZYNK-1234).');
       return false;
     }
 
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final baseUrl = ref.read(backendUrlProvider);
-      final cleanUser = userName.trim().isEmpty ? 'Convidado' : userName.trim();
+      final user = ref.read(authControllerProvider).user;
+      final cleanUser = userName.trim().isEmpty
+          ? (user?.displayName ?? 'Convidado')
+          : userName.trim();
+      final myId = (user?.id.isNotEmpty == true)
+          ? user!.id
+          : 'u_${DateTime.now().millisecondsSinceEpoch}';
+
       final resp = await http
           .post(
             Uri.parse('$baseUrl/api/jam/$cleanCode/join'),
             headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'userName': cleanUser}),
+            body: jsonEncode({
+              'memberId': myId,
+              'userName': cleanUser,
+              'photoUrl': user?.photoUrl,
+            }),
           )
-          .timeout(const Duration(seconds: 6));
+          .timeout(const Duration(seconds: 20));
 
       final data = jsonDecode(resp.body) as Map<String, dynamic>;
       if (resp.statusCode != 200) {
@@ -171,10 +255,11 @@ class JamController extends Notifier<JamState> {
 
       state = JamState(
         roomCode: data['code'] as String,
+        memberId: myId,
         hostName: data['hostName'] as String,
         userName: cleanUser,
-        isHost: false,
-        members: (data['members'] as List<dynamic>).cast<String>(),
+        isHost: data['hostId'] == myId,
+        members: _parseMembers(data),
         sharedQueue: queue,
       );
 
@@ -214,6 +299,7 @@ class JamController extends Notifier<JamState> {
     _syncTimer = null;
     final code = state.roomCode;
     final user = state.userName;
+    final memberId = state.memberId;
     state = const JamState();
     _lastSyncedTrackId = null;
 
@@ -223,7 +309,7 @@ class JamController extends Notifier<JamState> {
         await http.post(
           Uri.parse('$baseUrl/api/jam/$code/leave'),
           headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({'userName': user}),
+          body: jsonEncode({'memberId': memberId, 'userName': user}),
         );
       } catch (_) {}
     }
@@ -240,6 +326,9 @@ class JamController extends Notifier<JamState> {
     if (!state.isInRoom) return;
     final baseUrl = ref.read(backendUrlProvider);
     final code = state.roomCode!;
+    final user = ref.read(authControllerProvider).user;
+    final myName = user?.displayName ?? state.userName;
+    final myPhoto = user?.photoUrl;
 
     try {
       if (state.isHost) {
@@ -248,6 +337,9 @@ class JamController extends Notifier<JamState> {
           Uri.parse('$baseUrl/api/jam/$code/state'),
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode({
+            'memberId': state.memberId,
+            'userName': myName,
+            'photoUrl': myPhoto,
             'currentTrack': player.currentTrack != null
                 ? _trackToJson(player.currentTrack!)
                 : null,
@@ -260,7 +352,6 @@ class JamController extends Notifier<JamState> {
           final queue = ((data['sharedQueue'] as List<dynamic>?) ?? [])
               .map((e) => _trackFromJson(e as Map<String, dynamic>))
               .toList();
-          // Pull any new songs added by friends directly into host's Play Next/Up Next queue!
           if (queue.length > _lastAppliedSharedQueueCount) {
             final newTracks = queue.sublist(_lastAppliedSharedQueueCount);
             final playerNotifier = ref.read(playerControllerProvider.notifier);
@@ -270,12 +361,24 @@ class JamController extends Notifier<JamState> {
             _lastAppliedSharedQueueCount = queue.length;
           }
           state = state.copyWith(
-            members: (data['members'] as List<dynamic>).cast<String>(),
+            hostName: (data['hostName'] as String?) ?? state.hostName,
+            userName: myName,
+            members: _parseMembers(data),
             sharedQueue: queue,
           );
         }
       } else {
-        final resp = await http.get(Uri.parse('$baseUrl/api/jam/$code'));
+        // Send heartbeat with memberId + live name + live photo so if user closes
+        // the app without clicking "Sair", server prunes them automatically in 12s!
+        final resp = await http.post(
+          Uri.parse('$baseUrl/api/jam/$code/sync'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'memberId': state.memberId,
+            'userName': myName,
+            'photoUrl': myPhoto,
+          }),
+        );
         if (resp.statusCode == 404) {
           await leaveRoom();
           return;
@@ -285,11 +388,17 @@ class JamController extends Notifier<JamState> {
           final queue = ((data['sharedQueue'] as List<dynamic>?) ?? [])
               .map((e) => _trackFromJson(e as Map<String, dynamic>))
               .toList();
+          final promotedToHost = data['hostId'] == state.memberId;
           state = state.copyWith(
-            members: (data['members'] as List<dynamic>).cast<String>(),
+            hostName: (data['hostName'] as String?) ?? state.hostName,
+            userName: myName,
+            isHost: promotedToHost,
+            members: _parseMembers(data),
             sharedQueue: queue,
           );
-          await _applyRemoteHostState(data);
+          if (!promotedToHost) {
+            await _applyRemoteHostState(data);
+          }
         }
       }
     } catch (_) {}
@@ -325,7 +434,6 @@ class JamController extends Notifier<JamState> {
       return;
     }
 
-    // Sync play/pause & large position drift (> 4s) smoothly
     if (player.isPlaying != hostPlaying && !player.isResolvingYouTube) {
       await notifier.togglePlayPause();
     }

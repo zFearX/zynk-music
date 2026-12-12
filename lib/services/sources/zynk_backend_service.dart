@@ -9,8 +9,8 @@ import '../../core/models/music_source.dart';
 import '../../core/models/track.dart';
 
 /// Current compiled app version (matched against /api/app-version for updates).
-const String kCurrentAppVersion = '1.0.2';
-const int kCurrentAppBuild = 3;
+const String kCurrentAppVersion = '1.1.0';
+const int kCurrentAppBuild = 4;
 
 /// Default backend URL. Can be baked into release builds via:
 /// `flutter build windows --release --dart-define=ZYNK_BACKEND_URL=https://...`
@@ -82,6 +82,7 @@ class ArtistProfile {
     required this.id,
     required this.name,
     this.pictureUrl,
+    this.bannerUrl,
     this.fans = 0,
     this.albums = 0,
   });
@@ -89,6 +90,7 @@ class ArtistProfile {
   final String id;
   final String name;
   final String? pictureUrl;
+  final String? bannerUrl;
   final int fans;
   final int albums;
 
@@ -102,15 +104,73 @@ class ArtistProfile {
     return '$fans fãs';
   }
 
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'name': name,
+        'pictureUrl': pictureUrl,
+        'bannerUrl': bannerUrl,
+        'fans': fans,
+        'albums': albums,
+      };
+
   factory ArtistProfile.fromMap(Map<String, dynamic> map) {
     return ArtistProfile(
       id: (map['id'] ?? '').toString(),
       name: (map['name'] as String?) ?? 'Artista',
       pictureUrl: map['pictureUrl'] as String?,
+      bannerUrl: (map['bannerUrl'] as String?) ?? (map['pictureUrl'] as String?),
       fans: (map['fans'] as num?)?.toInt() ?? 0,
       albums: (map['albums'] as num?)?.toInt() ?? 0,
     );
   }
+}
+
+class ArtistAlbum {
+  const ArtistAlbum({
+    required this.id,
+    required this.title,
+    this.coverUrl,
+    this.releaseDate = '',
+    this.recordType = 'album',
+  });
+
+  final String id;
+  final String title;
+  final String? coverUrl;
+  final String releaseDate;
+  final String recordType;
+
+  String get year => releaseDate.length >= 4 ? releaseDate.substring(0, 4) : '';
+
+  String get typeLabel => switch (recordType.toLowerCase()) {
+        'single' => 'Single',
+        'ep' => 'EP',
+        _ => 'Álbum',
+      };
+
+  factory ArtistAlbum.fromMap(Map<String, dynamic> map) {
+    return ArtistAlbum(
+      id: (map['id'] ?? '').toString(),
+      title: (map['title'] as String?) ?? 'Álbum',
+      coverUrl: map['coverUrl'] as String?,
+      releaseDate: (map['releaseDate'] as String?) ?? '',
+      recordType: (map['recordType'] as String?) ?? 'album',
+    );
+  }
+}
+
+class ArtistDetailResponse {
+  const ArtistDetailResponse({
+    this.artist,
+    this.topTracks = const [],
+    this.albums = const [],
+    this.relatedArtists = const [],
+  });
+
+  final ArtistProfile? artist;
+  final List<Track> topTracks;
+  final List<ArtistAlbum> albums;
+  final List<ArtistProfile> relatedArtists;
 }
 
 class BackendUrlNotifier extends Notifier<String> {
@@ -292,26 +352,75 @@ class ZynkBackendService {
     );
   }
 
-  Future<({ArtistProfile? artist, List<Track> topTracks})> fetchArtistTopTracks({
+  Future<ArtistDetailResponse> fetchArtistDetail({
     required String baseUrl,
     required String artistId,
   }) async {
     final resp = await http
         .get(Uri.parse('$baseUrl/api/artist/$artistId'))
-        .timeout(const Duration(seconds: 8));
-    if (resp.statusCode != 200) {
-      return (artist: null, topTracks: const <Track>[]);
-    }
-    final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+        .timeout(const Duration(seconds: 22));
+    if (resp.statusCode != 200) return const ArtistDetailResponse();
+    return _parseArtistDetail(jsonDecode(resp.body) as Map<String, dynamic>);
+  }
+
+  Future<ArtistDetailResponse> fetchArtistByName({
+    required String baseUrl,
+    required String artistName,
+  }) async {
+    final uri = Uri.parse('$baseUrl/api/artist-by-name').replace(
+      queryParameters: {'name': artistName.trim()},
+    );
+    final resp = await http.get(uri).timeout(const Duration(seconds: 22));
+    if (resp.statusCode != 200) return const ArtistDetailResponse();
+    return _parseArtistDetail(jsonDecode(resp.body) as Map<String, dynamic>);
+  }
+
+  ArtistDetailResponse _parseArtistDetail(Map<String, dynamic> decoded) {
     final rawArtist = decoded['artist'] as Map<String, dynamic>?;
     final rawTracks = (decoded['topTracks'] as List<dynamic>?) ?? [];
-    return (
+    final rawAlbums = (decoded['albums'] as List<dynamic>?) ?? [];
+    final rawRelated = (decoded['relatedArtists'] as List<dynamic>?) ?? [];
+    return ArtistDetailResponse(
       artist: rawArtist != null ? ArtistProfile.fromMap(rawArtist) : null,
       topTracks: rawTracks
           .map((e) => _parseTrack(e as Map<String, dynamic>))
           .where((t) => t.id.isNotEmpty)
           .toList(),
+      albums: rawAlbums
+          .map((e) => ArtistAlbum.fromMap(e as Map<String, dynamic>))
+          .where((a) => a.id.isNotEmpty)
+          .toList(),
+      relatedArtists: rawRelated
+          .map((e) => ArtistProfile.fromMap(e as Map<String, dynamic>))
+          .where((a) => a.id.isNotEmpty)
+          .toList(),
     );
+  }
+
+  Future<List<ArtistProfile>> fetchFeaturedArtists(String baseUrl) async {
+    try {
+      final resp = await http
+          .get(Uri.parse('$baseUrl/api/featured-artists'))
+          .timeout(const Duration(seconds: 25));
+      if (resp.statusCode != 200) return const [];
+      final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+      final raw = (decoded['artists'] as List<dynamic>?) ?? [];
+      return raw
+          .map((e) => ArtistProfile.fromMap(e as Map<String, dynamic>))
+          .where((a) => a.id.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<({ArtistProfile? artist, List<Track> topTracks})> fetchArtistTopTracks({
+    required String baseUrl,
+    required String artistId,
+  }) async {
+    final detail =
+        await fetchArtistDetail(baseUrl: baseUrl, artistId: artistId);
+    return (artist: detail.artist, topTracks: detail.topTracks);
   }
 
   Future<List<Track>> fetchRadioTracks({
@@ -571,6 +680,11 @@ final zynkBackendServiceProvider = Provider<ZynkBackendService>(
 final trendingTracksProvider = FutureProvider<List<Track>>((ref) async {
   final baseUrl = ref.watch(backendUrlProvider);
   return ref.read(zynkBackendServiceProvider).fetchTrending(baseUrl);
+});
+
+final featuredArtistsProvider = FutureProvider<List<ArtistProfile>>((ref) async {
+  final baseUrl = ref.watch(backendUrlProvider);
+  return ref.read(zynkBackendServiceProvider).fetchFeaturedArtists(baseUrl);
 });
 
 final backendHealthProvider = FutureProvider<bool>((ref) async {

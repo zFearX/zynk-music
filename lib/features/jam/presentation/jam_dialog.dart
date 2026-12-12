@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/zynk_theme.dart';
 import '../../../core/widgets/track_artwork.dart';
+import '../../../core/widgets/user_avatar.dart';
 import '../../auth/controller/auth_controller.dart';
 import '../controller/jam_controller.dart';
 
@@ -115,24 +116,63 @@ class _ZynkJamDialogState extends ConsumerState<_ZynkJamDialog> {
                   ),
                   const SizedBox(height: 8),
                   Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+                    spacing: 10,
+                    runSpacing: 10,
                     children: jam.members.map((member) {
-                      final isHost = member == jam.hostName;
-                      return Chip(
-                        avatar: CircleAvatar(
-                          backgroundColor:
-                              themeState.accent.withValues(alpha: 0.25),
-                          child: Text(
-                            member.isNotEmpty ? member[0].toUpperCase() : '?',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: themeState.accent,
-                            ),
+                      return Container(
+                        padding: const EdgeInsets.fromLTRB(6, 5, 12, 5),
+                        decoration: BoxDecoration(
+                          color: themeState.preset.surfaceElevated,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: member.isHost
+                                ? themeState.accent.withValues(alpha: 0.55)
+                                : themeState.preset.border,
                           ),
                         ),
-                        label: Text(isHost ? '$member (Host)' : member),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Stack(
+                              children: [
+                                ZynkUserAvatar(
+                                  photoUrl: member.photoUrl,
+                                  initials: member.initials,
+                                  accent: themeState.accent,
+                                  radius: 15,
+                                ),
+                                Positioned(
+                                  right: 0,
+                                  bottom: 0,
+                                  child: Container(
+                                    width: 9,
+                                    height: 9,
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF1DB954),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color:
+                                            themeState.preset.surfaceElevated,
+                                        width: 1.5,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              member.isHost
+                                  ? '${member.name} (Host)'
+                                  : member.name,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                                color: member.isHost ? themeState.accent : null,
+                              ),
+                            ),
+                          ],
+                        ),
                       );
                     }).toList(),
                   ),
