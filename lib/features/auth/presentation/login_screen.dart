@@ -12,25 +12,12 @@ class LoginScreen extends ConsumerStatefulWidget {
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
-enum _LoginTab { main, phone }
-
 class _LoginScreenState extends ConsumerState<LoginScreen> {
-  _LoginTab _tab = _LoginTab.main;
-
   final _guestNameCtrl = TextEditingController();
-  final _phoneCtrl = TextEditingController(text: '+55 ');
-  final _phoneNameCtrl = TextEditingController();
-  final _otpCtrl = TextEditingController();
-
-  bool _otpSent = false;
-  String _sentToPhone = '';
 
   @override
   void dispose() {
     _guestNameCtrl.dispose();
-    _phoneCtrl.dispose();
-    _phoneNameCtrl.dispose();
-    _otpCtrl.dispose();
     super.dispose();
   }
 
@@ -94,7 +81,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             child: ConstrainedBox(
                               constraints: const BoxConstraints(maxWidth: 440),
                               child: _buildAuthCard(
-                                  context, themeState, authState),
+                                context,
+                                themeState,
+                                authState,
+                              ),
                             ),
                           ),
                         ),
@@ -162,28 +152,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (_tab != _LoginTab.main && !authState.isWaitingGoogleBrowser)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: () {
-                  ref.read(authControllerProvider.notifier).clearError();
-                  setState(() {
-                    _tab = _LoginTab.main;
-                    _otpSent = false;
-                    _otpCtrl.clear();
-                  });
-                },
-                icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                label: const Text('Voltar às opções'),
-              ),
-            ),
           if (authState.isWaitingGoogleBrowser)
             ..._buildWaitingGoogleBrowser(context, themeState)
-          else if (_tab == _LoginTab.main)
-            ..._buildMainOptions(context, themeState, authState)
           else
-            ..._buildPhoneFlow(context, themeState, authState),
+            ..._buildMainOptions(context, themeState, authState),
           if (authState.errorMessage != null) ...[
             const SizedBox(height: 14),
             Container(
@@ -273,7 +245,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       ),
       const SizedBox(height: 6),
       Text(
-        'Entre com sua conta para sincronizar playlists, curtidas e ouvir com amigos no Zynk Jam.',
+        'Entre com seu Gmail para sincronizar playlists, curtidas e ouvir com amigos no Zynk Jam.',
         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
               color: themeState.preset.textSecondary,
             ),
@@ -287,7 +259,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         style: FilledButton.styleFrom(
           backgroundColor: Colors.white,
           foregroundColor: const Color(0xFF111827),
-          padding: const EdgeInsets.symmetric(vertical: 15),
+          padding: const EdgeInsets.symmetric(vertical: 16),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
@@ -295,31 +267,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         icon: const _GoogleGIcon(),
         label: const Text(
           'Continuar com Google',
-          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
+          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
         ),
       ),
-      const SizedBox(height: 12),
-      OutlinedButton.icon(
-        onPressed: authState.isLoading
-            ? null
-            : () {
-                ref.read(authControllerProvider.notifier).clearError();
-                setState(() => _tab = _LoginTab.phone);
-              },
-        style: OutlinedButton.styleFrom(
-          padding: const EdgeInsets.symmetric(vertical: 15),
-          side: BorderSide(color: themeState.preset.border, width: 1.3),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-        ),
-        icon: const Icon(Icons.phone_android_rounded, size: 20),
-        label: const Text(
-          'Entrar com Telefone (SMS)',
-          style: TextStyle(fontWeight: FontWeight.w600),
-        ),
-      ),
-      const SizedBox(height: 20),
+      const SizedBox(height: 22),
       Row(
         children: [
           Expanded(child: Divider(color: themeState.preset.border)),
@@ -373,145 +324,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       ),
     ];
   }
-
-  List<Widget> _buildPhoneFlow(
-    BuildContext context,
-    ZynkThemeState themeState,
-    AuthState authState,
-  ) {
-    return [
-      Text(
-        'Entrar com Telefone',
-        style: Theme.of(context).textTheme.headlineSmall,
-      ),
-      const SizedBox(height: 6),
-      Text(
-        _otpSent
-            ? 'Digite o código de verificação enviado por SMS para $_sentToPhone.'
-            : 'Enviaremos um código SMS de confirmação para o seu celular.',
-        style: TextStyle(
-          fontSize: 13,
-          color: themeState.preset.textSecondary,
-        ),
-      ),
-      const SizedBox(height: 20),
-      TextField(
-        controller: _phoneCtrl,
-        enabled: !_otpSent && !authState.isLoading,
-        keyboardType: TextInputType.phone,
-        decoration: const InputDecoration(
-          labelText: 'Número de celular com DDD',
-          hintText: '+55 11 99999-9999',
-          prefixIcon: Icon(Icons.phone_rounded),
-        ),
-      ),
-      if (!_otpSent) ...[
-        const SizedBox(height: 12),
-        TextField(
-          controller: _phoneNameCtrl,
-          enabled: !authState.isLoading,
-          decoration: const InputDecoration(
-            labelText: 'Seu nome (opcional)',
-            hintText: 'Como você aparece no Zynk Jam',
-            prefixIcon: Icon(Icons.badge_outlined),
-          ),
-        ),
-      ],
-      if (_otpSent) ...[
-        const SizedBox(height: 12),
-        TextField(
-          controller: _otpCtrl,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          maxLength: 6,
-          decoration: const InputDecoration(
-            labelText: 'Código recebido por SMS',
-            hintText: '000000',
-            prefixIcon: Icon(Icons.pin_rounded),
-          ),
-        ),
-        Align(
-          alignment: Alignment.centerRight,
-          child: TextButton(
-            onPressed: authState.isLoading
-                ? null
-                : () {
-                    setState(() {
-                      _otpSent = false;
-                      _otpCtrl.clear();
-                    });
-                  },
-            child: const Text('Alterar número / Reenviar'),
-          ),
-        ),
-      ],
-      const SizedBox(height: 16),
-      FilledButton.icon(
-        onPressed: authState.isLoading
-            ? null
-            : () async {
-                if (!_otpSent) {
-                  if (_phoneCtrl.text.trim().length < 10) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content:
-                            Text('Digite seu número completo com DDD.'),
-                      ),
-                    );
-                    return;
-                  }
-                  try {
-                    final normalized = await ref
-                        .read(authControllerProvider.notifier)
-                        .sendPhoneOtp(_phoneCtrl.text);
-                    if (mounted) {
-                      setState(() {
-                        _otpSent = true;
-                        _sentToPhone = normalized;
-                      });
-                    }
-                  } catch (_) {
-                    // Error already displayed in authState.errorMessage
-                  }
-                } else {
-                  if (_otpCtrl.text.trim().length < 4) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Digite o código recebido por SMS.'),
-                      ),
-                    );
-                    return;
-                  }
-                  await ref.read(authControllerProvider.notifier).verifyPhoneOtp(
-                        phone: _sentToPhone.isNotEmpty
-                            ? _sentToPhone
-                            : _phoneCtrl.text,
-                        otpCode: _otpCtrl.text,
-                        displayName: _phoneNameCtrl.text,
-                      );
-                }
-              },
-        style: FilledButton.styleFrom(
-          backgroundColor: themeState.accent,
-          padding: const EdgeInsets.symmetric(vertical: 15),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-        ),
-        icon: authState.isLoading
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : Icon(_otpSent ? Icons.verified_user_rounded : Icons.sms_rounded),
-        label: Text(
-          _otpSent ? 'Confirmar código e entrar' : 'Enviar código SMS',
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-      ),
-    ];
-  }
 }
 
 class _GoogleGIcon extends StatelessWidget {
@@ -522,9 +334,9 @@ class _GoogleGIcon extends StatelessWidget {
     return Container(
       width: 22,
       height: 22,
-      decoration: BoxDecoration(
+      decoration: const BoxDecoration(
         shape: BoxShape.circle,
-        gradient: const SweepGradient(
+        gradient: SweepGradient(
           colors: [
             Color(0xFF4285F4),
             Color(0xFF34A853),

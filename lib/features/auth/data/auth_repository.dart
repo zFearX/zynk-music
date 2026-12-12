@@ -26,22 +26,12 @@ abstract class AuthRepository {
     required String baseUrl,
     required String state,
   });
-  Future<String> sendPhoneOtp({
-    required String baseUrl,
-    required String phoneNumber,
-  });
-  Future<UserProfile> verifyPhoneOtp({
-    required String baseUrl,
-    required String phoneNumber,
-    required String otpCode,
-    String? displayName,
-  });
   Future<void> persistUser(UserProfile profile);
   Future<void> signOut();
 }
 
-/// Real authentication repository backed by Zynk Music's OAuth 2.0 (Google)
-/// and Twilio Verify (SMS) endpoints, with offline Guest access.
+/// Real authentication repository backed by Zynk Music's Google OAuth 2.0
+/// endpoints, plus quick offline Guest access.
 class ZynkAuthRepository implements AuthRepository {
   static const _kUserKey = 'zynk_auth_user_v1';
   static const _uuid = Uuid();
@@ -103,7 +93,9 @@ class ZynkAuthRepository implements AuthRepository {
       mode: LaunchMode.externalApplication,
     );
     if (!launched) {
-      throw Exception('Não foi possível abrir o navegador para entrar no Google.');
+      throw Exception(
+        'Não foi possível abrir o navegador para entrar no Google.',
+      );
     }
 
     return GoogleAuthStartResult(state: state, authUrl: authUrl);
@@ -140,57 +132,6 @@ class ZynkAuthRepository implements AuthRepository {
     }
 
     return null;
-  }
-
-  @override
-  Future<String> sendPhoneOtp({
-    required String baseUrl,
-    required String phoneNumber,
-  }) async {
-    final resp = await http
-        .post(
-          Uri.parse('$baseUrl/api/auth/phone/send'),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({'phone': phoneNumber.trim()}),
-        )
-        .timeout(const Duration(seconds: 15));
-    final data = _decodeJson(resp.body);
-    if (resp.statusCode != 200) {
-      throw Exception(
-        (data['error'] as String?) ?? 'Não foi possível enviar o SMS.',
-      );
-    }
-    return (data['phone'] as String?) ?? phoneNumber.trim();
-  }
-
-  @override
-  Future<UserProfile> verifyPhoneOtp({
-    required String baseUrl,
-    required String phoneNumber,
-    required String otpCode,
-    String? displayName,
-  }) async {
-    final resp = await http
-        .post(
-          Uri.parse('$baseUrl/api/auth/phone/verify'),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'phone': phoneNumber.trim(),
-            'code': otpCode.trim(),
-            if (displayName != null && displayName.trim().isNotEmpty)
-              'displayName': displayName.trim(),
-          }),
-        )
-        .timeout(const Duration(seconds: 15));
-    final data = _decodeJson(resp.body);
-    if (resp.statusCode != 200 || data['user'] is! Map<String, dynamic>) {
-      throw Exception(
-        (data['error'] as String?) ?? 'Código SMS incorreto ou expirado.',
-      );
-    }
-    final profile = UserProfile.fromJson(data['user'] as Map<String, dynamic>);
-    await persistUser(profile);
-    return profile;
   }
 
   @override

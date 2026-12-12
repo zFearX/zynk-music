@@ -48,7 +48,7 @@ class CloudSyncNotifier extends Notifier<CloudSyncState> {
   ) async {
     if (!user.canSyncCloud) {
       throw Exception(
-        'Entre com sua conta Google ou Telefone para salvar sua biblioteca na nuvem.',
+        'Entre com sua conta Google para salvar sua biblioteca na nuvem.',
       );
     }
 
@@ -99,7 +99,7 @@ class CloudSyncNotifier extends Notifier<CloudSyncState> {
   ) async {
     if (!user.canSyncCloud) {
       throw Exception(
-        'Entre com sua conta Google ou Telefone para restaurar sua biblioteca da nuvem.',
+        'Entre com sua conta Google para restaurar sua biblioteca da nuvem.',
       );
     }
 

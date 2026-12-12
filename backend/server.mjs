@@ -34,9 +34,6 @@ const SPOTIFY_CLIENT_ID = (process.env.SPOTIFY_CLIENT_ID || '').trim();
 const SPOTIFY_CLIENT_SECRET = (process.env.SPOTIFY_CLIENT_SECRET || '').trim();
 const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
 const GOOGLE_CLIENT_SECRET = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
-const TWILIO_ACCOUNT_SID = (process.env.TWILIO_ACCOUNT_SID || '').trim();
-const TWILIO_AUTH_TOKEN = (process.env.TWILIO_AUTH_TOKEN || '').trim();
-const TWILIO_VERIFY_SERVICE_SID = (process.env.TWILIO_VERIFY_SERVICE_SID || '').trim();
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
 const SUPABASE_ANON_KEY = (process.env.SUPABASE_ANON_KEY || '').trim();
 const APP_LATEST_VERSION = (process.env.APP_LATEST_VERSION || '1.0.0').trim();
@@ -1251,23 +1248,6 @@ function cleanupStaleGoogleSessions() {
   }
 }
 
-function normalizePhoneE164(raw = '') {
-  const trimmed = String(raw || '').trim();
-  if (!trimmed) return '';
-  if (trimmed.startsWith('+')) {
-    const digits = trimmed.slice(1).replace(/\D/g, '');
-    return digits.length >= 10 && digits.length <= 15 ? `+${digits}` : '';
-  }
-  const digits = trimmed.replace(/\D/g, '');
-  if (digits.length === 10 || digits.length === 11) {
-    return `+55${digits}`;
-  }
-  if (digits.length >= 12 && digits.length <= 15) {
-    return `+${digits}`;
-  }
-  return '';
-}
-
 function escapeHtml(str = '') {
   return String(str)
     .replace(/&/g, '&amp;')
@@ -1396,9 +1376,6 @@ const server = http.createServer(async (req, res) => {
         spotifyConfigured: Boolean(SPOTIFY_CLIENT_ID && SPOTIFY_CLIENT_SECRET),
         youtubeConfigured: Boolean(YOUTUBE_API_KEY),
         googleAuthConfigured: Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET),
-        phoneAuthConfigured: Boolean(
-          TWILIO_ACCOUNT_SID && TWILIO_AUTH_TOKEN && TWILIO_VERIFY_SERVICE_SID,
-        ),
         cloudSyncReady: true,
         latestVersion: APP_LATEST_VERSION,
         latestBuild: APP_LATEST_BUILD,
@@ -1576,116 +1553,6 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       sendJson(res, 200, { status: 'pending' });
-      return;
-    }
-
-    // --- REAL PHONE SMS OTP (TWILIO VERIFY API) ---
-    if (url.pathname === '/api/auth/phone/send' && req.method === 'POST') {
-      const body = await readJsonBody(req);
-      const phone = normalizePhoneE164(body.phone || '');
-      if (!phone) {
-        sendJson(res, 400, {
-          error: 'Número inválido. Informe DDD + número (ex: +55 11 99999-9999).',
-        });
-        return;
-      }
-
-      if (!TWILIO_ACCOUNT_SID || !TWILIO_AUTH_TOKEN || !TWILIO_VERIFY_SERVICE_SID) {
-        sendJson(res, 503, {
-          error: 'Envio de SMS ainda não ativado no servidor. Configure as credenciais do Twilio Verify.',
-        });
-        return;
-      }
-
-      const authHeader = Buffer.from(
-        `${TWILIO_ACCOUNT_SID}:${TWILIO_AUTH_TOKEN}`,
-      ).toString('base64');
-
-      const resp = await fetch(
-        `https://verify.twilio.com/v2/Services/${encodeURIComponent(TWILIO_VERIFY_SERVICE_SID)}/Verifications`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Basic ${authHeader}`,
-            'Content-Type': 'application/x-www-form-urlencoded',
-          },
-          body: new URLSearchParams({
-            To: phone,
-            Channel: 'sms',
-            Locale: 'pt-BR',
-          }),
-        },
-      );
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) {
-        let msg = data.message || `Erro ao enviar SMS (HTTP ${resp.status}).`;
-        if (data.code === 21608 || String(msg).includes('unverified')) {
-          msg = 'No plano gratuito do Twilio, este número precisa ser adicionado em "Verified Caller IDs" no painel do Twilio primeiro.';
-        } else if (data.code === 60200) {
-          msg = 'Número de telefone inválido. Verifique o DDD e tente novamente.';
-        } else if (data.code === 60203) {
-          msg = 'Muitas tentativas seguidas. Aguarde alguns minutos e tente novamente.';
-        }
-        sendJson(res, 400, { error: msg });
-        return;
-      }
-
-      sendJson(res, 200, { ok: true, phone });
-      return;
-    }
-
-    if (url.pathname === '/api/auth/phone/verify' && req.method === 'POST') {
-      const body = await readJsonBody(req);
-      const phone = normalizePhoneE164(body.phone || '');
-      const code = String(body.code || '').replace(/\D/g, '').trim();
-      const customName = String(body.displayName || '').trim();
-
-      if (!phone || code.length < 4) {
-        sendJson(res, 400, { error: 'Informe o número e o código recebido por SMS.' });
-        return;
-      }
-
-      if (!TWILIO_ACCOUNT_SID || !TWILIO_AUTH_TOKEN || !TWILIO_VERIFY_SERVICE_SID) {
-        sendJson(res, 503, { error: 'Verificação SMS não ativada no servidor.' });
-        return;
-      }
-
-      const authHeader = Buffer.from(
-        `${TWILIO_ACCOUNT_SID}:${TWILIO_AUTH_TOKEN}`,
-      ).toString('base64');
-
-      const resp = await fetch(
-        `https://verify.twilio.com/v2/Services/${encodeURIComponent(TWILIO_VERIFY_SERVICE_SID)}/VerificationCheck`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Basic ${authHeader}`,
-            'Content-Type': 'application/x-www-form-urlencoded',
-          },
-          body: new URLSearchParams({
-            To: phone,
-            Code: code,
-          }),
-        },
-      );
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || data.status !== 'approved') {
-        sendJson(res, 400, {
-          error: 'Código SMS incorreto ou expirado. Solicite um novo código e tente novamente.',
-        });
-        return;
-      }
-
-      const hash = crypto.createHash('sha256').update(phone).digest('hex').slice(0, 20);
-      const last4 = phone.slice(-4);
-      const user = {
-        id: `phone_${hash}`,
-        displayName: customName || `Usuário ${last4}`,
-        phone,
-        authMethod: 'phone',
-        createdAt: new Date().toISOString(),
-      };
-      sendJson(res, 200, { ok: true, user });
       return;
     }
 

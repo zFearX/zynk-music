@@ -116,7 +116,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 ? (cloudSync.lastSyncedAt != null
                                     ? 'Último backup em ${DateFormat('dd/MM/yyyy HH:mm').format(cloudSync.lastSyncedAt!)}'
                                     : 'Salve suas playlists, curtidas e Recap para usar no PC e celular.')
-                                : 'Entre com Google ou Telefone para sincronizar sua biblioteca entre dispositivos.',
+                                : 'Entre com sua conta Google para sincronizar sua biblioteca entre dispositivos.',
                             style: TextStyle(
                               fontSize: 12.5,
                               color: themeState.preset.textSecondary,

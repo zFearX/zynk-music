@@ -163,53 +163,6 @@ class AuthController extends Notifier<AuthState> {
     );
   }
 
-  Future<String> sendPhoneOtp(String phone) async {
-    state = state.copyWith(isLoading: true, clearError: true);
-    try {
-      final normalized = await _repo.sendPhoneOtp(
-        baseUrl: _baseUrl,
-        phoneNumber: phone,
-      );
-      state = state.copyWith(isLoading: false);
-      return normalized;
-    } catch (e) {
-      state = state.copyWith(
-        isLoading: false,
-        errorMessage: _friendlyError(e),
-      );
-      rethrow;
-    }
-  }
-
-  Future<bool> verifyPhoneOtp({
-    required String phone,
-    required String otpCode,
-    String? displayName,
-  }) async {
-    state = state.copyWith(isLoading: true, clearError: true);
-    try {
-      final profile = await _repo.verifyPhoneOtp(
-        baseUrl: _baseUrl,
-        phoneNumber: phone,
-        otpCode: otpCode,
-        displayName: displayName,
-      );
-      state = state.copyWith(
-        user: profile,
-        isLoading: false,
-        isInitialized: true,
-        clearError: true,
-      );
-      return true;
-    } catch (e) {
-      state = state.copyWith(
-        isLoading: false,
-        errorMessage: _friendlyError(e),
-      );
-      return false;
-    }
-  }
-
   Future<void> signOut() async {
     _googleAttemptId++;
     await _repo.signOut();
