@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/theme/theme_presets.dart';
 import '../../../app/theme/zynk_theme.dart';
+import '../../../core/widgets/update_dialog.dart';
 import '../../../core/widgets/zynk_logo.dart';
 import '../../../services/sources/zynk_backend_service.dart';
 import '../../../services/sync/cloud_sync_service.dart';
@@ -576,17 +576,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 Builder(
                   builder: (context) {
                     final info = versionAsync.value;
-                    if (info != null &&
-                        info.hasUpdate &&
-                        info.downloadUrlForCurrentPlatform.isNotEmpty) {
+                    if (info != null && info.hasUpdate) {
                       return FilledButton.icon(
-                        onPressed: () => launchUrl(
-                          Uri.parse(info.downloadUrlForCurrentPlatform),
-                          mode: LaunchMode.externalApplication,
-                        ),
+                        onPressed: () =>
+                            showAppUpdateDialog(context, ref, info),
                         icon: const Icon(Icons.system_update_alt_rounded,
                             size: 18),
-                        label: Text('Atualizar (${info.version})'),
+                        label: Text('Ver novidades (v${info.version})'),
                       );
                     }
                     return OutlinedButton.icon(

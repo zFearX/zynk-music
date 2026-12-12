@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/theme/zynk_theme.dart';
 import '../../../core/widgets/playlist_cover.dart';
 import '../../../core/widgets/track_action_menu.dart';
+import '../../../core/widgets/update_dialog.dart';
 import '../../../core/widgets/zynk_logo.dart';
 import '../../../services/sources/zynk_backend_service.dart';
 import '../../auth/controller/auth_controller.dart';
@@ -67,6 +68,14 @@ class ZynkShell extends ConsumerWidget {
     final auth = ref.watch(authControllerProvider);
     final jam = ref.watch(jamControllerProvider);
     final appUpdate = ref.watch(appVersionProvider).value;
+
+    if (shouldAutoPromptUpdate(appUpdate)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) {
+          showAppUpdateDialog(context, ref, appUpdate!);
+        }
+      });
+    }
 
     if (isDesktop) {
       return Scaffold(
@@ -248,7 +257,11 @@ class ZynkShell extends ConsumerWidget {
                               const Spacer(),
                               if (appUpdate != null && appUpdate.hasUpdate) ...[
                                 FilledButton.icon(
-                                  onPressed: () => context.go('/settings'),
+                                  onPressed: () => showAppUpdateDialog(
+                                    context,
+                                    ref,
+                                    appUpdate,
+                                  ),
                                   style: FilledButton.styleFrom(
                                     backgroundColor: themeState.accent,
                                     foregroundColor: Colors.black,

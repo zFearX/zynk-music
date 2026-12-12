@@ -9,8 +9,8 @@ import '../../core/models/music_source.dart';
 import '../../core/models/track.dart';
 
 /// Current compiled app version (matched against /api/app-version for updates).
-const String kCurrentAppVersion = '1.0.1';
-const int kCurrentAppBuild = 2;
+const String kCurrentAppVersion = '1.0.2';
+const int kCurrentAppBuild = 3;
 
 /// Default backend URL. Can be baked into release builds via:
 /// `flutter build windows --release --dart-define=ZYNK_BACKEND_URL=https://...`
@@ -23,22 +23,57 @@ class AppVersionInfo {
   const AppVersionInfo({
     required this.version,
     required this.buildNumber,
+    this.releaseTitle = '',
     this.windowsDownloadUrl = '',
     this.androidDownloadUrl = '',
+    this.releasePageUrl = '',
     this.releaseNotes = '',
+    this.publishedAt,
   });
 
   final String version;
   final int buildNumber;
+  final String releaseTitle;
   final String windowsDownloadUrl;
   final String androidDownloadUrl;
+  final String releasePageUrl;
   final String releaseNotes;
+  final DateTime? publishedAt;
 
-  bool get hasUpdate => buildNumber > kCurrentAppBuild;
+  bool get hasUpdate {
+    final cmp = _compareSemver(version, kCurrentAppVersion);
+    if (cmp > 0) return true;
+    if (cmp < 0) return false;
+    return buildNumber > kCurrentAppBuild;
+  }
 
   String get downloadUrlForCurrentPlatform {
-    if (Platform.isAndroid) return androidDownloadUrl;
-    return windowsDownloadUrl;
+    if (Platform.isAndroid) {
+      return androidDownloadUrl.isNotEmpty
+          ? androidDownloadUrl
+          : releasePageUrl;
+    }
+    return windowsDownloadUrl.isNotEmpty ? windowsDownloadUrl : releasePageUrl;
+  }
+
+  static int _compareSemver(String a, String b) {
+    final pa = a
+        .replaceFirst(RegExp(r'^[vV]'), '')
+        .split('.')
+        .map((s) => int.tryParse(s.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0)
+        .toList();
+    final pb = b
+        .replaceFirst(RegExp(r'^[vV]'), '')
+        .split('.')
+        .map((s) => int.tryParse(s.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0)
+        .toList();
+    final len = pa.length > pb.length ? pa.length : pb.length;
+    for (var i = 0; i < len; i++) {
+      final va = i < pa.length ? pa[i] : 0;
+      final vb = i < pb.length ? pb[i] : 0;
+      if (va != vb) return va.compareTo(vb);
+    }
+    return 0;
   }
 }
 
@@ -183,9 +218,12 @@ class ZynkBackendService {
       return AppVersionInfo(
         version: (d['version'] as String?) ?? kCurrentAppVersion,
         buildNumber: (d['buildNumber'] as num?)?.toInt() ?? kCurrentAppBuild,
+        releaseTitle: (d['releaseTitle'] as String?) ?? '',
         windowsDownloadUrl: (d['windowsDownloadUrl'] as String?) ?? '',
         androidDownloadUrl: (d['androidDownloadUrl'] as String?) ?? '',
+        releasePageUrl: (d['releasePageUrl'] as String?) ?? '',
         releaseNotes: (d['releaseNotes'] as String?) ?? '',
+        publishedAt: DateTime.tryParse((d['publishedAt'] as String?) ?? ''),
       );
     } catch (_) {
       return null;

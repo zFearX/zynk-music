@@ -41,6 +41,8 @@ const APP_LATEST_BUILD = Number(process.env.APP_LATEST_BUILD || 1);
 const APP_WINDOWS_URL = (process.env.APP_WINDOWS_URL || '').trim();
 const APP_ANDROID_URL = (process.env.APP_ANDROID_URL || '').trim();
 const APP_RELEASE_NOTES = (process.env.APP_RELEASE_NOTES || 'Zynk Music pronto para ouvir com amigos!').trim();
+const GITHUB_REPO = (process.env.GITHUB_REPO || 'zFearX/zynk-music').trim();
+let githubReleaseCache = null;
 
 let spotifyToken = null;
 let spotifyTokenExpiresAt = 0;
@@ -1473,15 +1475,82 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // --- CONTINUOUS APP VERSION / UPDATES ---
+    // --- CONTINUOUS APP VERSION / UPDATES (AUTO GITHUB RELEASES + PATCH NOTES) ---
     if (url.pathname === '/api/app-version') {
-      sendJson(res, 200, {
+      const now = Date.now();
+      if (githubReleaseCache && now < githubReleaseCache.expiresAt) {
+        sendJson(res, 200, githubReleaseCache.payload);
+        return;
+      }
+
+      let payload = {
         version: APP_LATEST_VERSION,
         buildNumber: APP_LATEST_BUILD,
+        releaseTitle: `Zynk Music v${APP_LATEST_VERSION}`,
         windowsDownloadUrl: APP_WINDOWS_URL,
         androidDownloadUrl: APP_ANDROID_URL,
+        releasePageUrl: `https://github.com/${GITHUB_REPO}/releases`,
         releaseNotes: APP_RELEASE_NOTES,
-      });
+        publishedAt: null,
+      };
+
+      if (GITHUB_REPO) {
+        try {
+          const ghResp = await fetch(
+            `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`,
+            {
+              headers: {
+                Accept: 'application/vnd.github+json',
+                'User-Agent': 'ZynkMusic-Updater/1.0',
+              },
+            },
+          );
+          if (ghResp.ok) {
+            const rel = await ghResp.json();
+            const rawTag = String(rel.tag_name || '').trim();
+            const cleanVer = rawTag.replace(/^v/i, '').trim() || APP_LATEST_VERSION;
+            const assets = Array.isArray(rel.assets) ? rel.assets : [];
+
+            const winSetup = assets.find((a) =>
+              /setup.*\.exe$/i.test(String(a.name || '')),
+            );
+            const winExe = assets.find((a) =>
+              /\.exe$/i.test(String(a.name || '')),
+            );
+            const winZip = assets.find((a) =>
+              /windows.*\.zip$/i.test(String(a.name || '')),
+            );
+            const apkAsset = assets.find((a) =>
+              /\.apk$/i.test(String(a.name || '')),
+            );
+
+            payload = {
+              version: cleanVer,
+              buildNumber: APP_LATEST_BUILD,
+              releaseTitle: String(rel.name || `Zynk Music v${cleanVer}`).trim(),
+              windowsDownloadUrl:
+                winSetup?.browser_download_url ||
+                winExe?.browser_download_url ||
+                winZip?.browser_download_url ||
+                rel.html_url ||
+                APP_WINDOWS_URL,
+              androidDownloadUrl:
+                apkAsset?.browser_download_url ||
+                rel.html_url ||
+                APP_ANDROID_URL,
+              releasePageUrl: rel.html_url || `https://github.com/${GITHUB_REPO}/releases`,
+              releaseNotes: String(rel.body || '').trim() || APP_RELEASE_NOTES,
+              publishedAt: rel.published_at || null,
+            };
+          }
+        } catch (_) {}
+      }
+
+      githubReleaseCache = {
+        payload,
+        expiresAt: now + 1000 * 60 * 5, // 5 min cache
+      };
+      sendJson(res, 200, payload);
       return;
     }
 
