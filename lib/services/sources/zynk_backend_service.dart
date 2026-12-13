@@ -9,8 +9,8 @@ import '../../core/models/music_source.dart';
 import '../../core/models/track.dart';
 
 /// Current compiled app version (matched against /api/app-version for updates).
-const String kCurrentAppVersion = '1.1.0';
-const int kCurrentAppBuild = 4;
+const String kCurrentAppVersion = '1.1.1';
+const int kCurrentAppBuild = 5;
 
 /// Default backend URL. Can be baked into release builds via:
 /// `flutter build windows --release --dart-define=ZYNK_BACKEND_URL=https://...`

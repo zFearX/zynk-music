@@ -100,6 +100,7 @@ class JamController extends Notifier<JamState> {
   Timer? _syncTimer;
   int _lastAppliedSharedQueueCount = 0;
   String? _lastSyncedTrackId;
+  DateTime? _lastSeekAt;
 
   @override
   JamState build() {
@@ -410,12 +411,21 @@ class JamController extends Notifier<JamState> {
 
     final hostTrack = _trackFromJson(rawTrack);
     final hostPlaying = data['isPlaying'] == true;
-    final hostPosMs = (data['positionMs'] as num?)?.toInt() ?? 0;
-    final stateTs = (data['stateTimestampMs'] as num?)?.toInt() ??
-        DateTime.now().millisecondsSinceEpoch;
-    final elapsedMs =
-        hostPlaying ? (DateTime.now().millisecondsSinceEpoch - stateTs) : 0;
-    final estimatedMs = (hostPosMs + elapsedMs).clamp(0, hostTrack.durationMs);
+    final livePosRaw = data['livePositionMs'] ?? data['positionMs'];
+    final hostPosMs = (livePosRaw as num?)?.toInt() ?? 0;
+
+    // Never subtract local DateTime.now() from a server timestamp (clock skew
+    // between devices and Render UTC causes endless rewind/seek loops!).
+    final serverNowMs = (data['serverNowMs'] as num?)?.toInt();
+    final stateTs = (data['stateTimestampMs'] as num?)?.toInt();
+    final elapsedMs = (hostPlaying &&
+            data['livePositionMs'] == null &&
+            serverNowMs != null &&
+            stateTs != null)
+        ? (serverNowMs - stateTs).clamp(0, 60000)
+        : 0;
+    final maxDur = hostTrack.durationMs > 0 ? hostTrack.durationMs : 3600000;
+    final estimatedMs = (hostPosMs + elapsedMs).clamp(0, maxDur);
 
     final player = ref.read(playerControllerProvider);
     final notifier = ref.read(playerControllerProvider.notifier);
@@ -423,11 +433,22 @@ class JamController extends Notifier<JamState> {
     if (_lastSyncedTrackId != hostTrack.id ||
         player.currentTrack?.id != hostTrack.id) {
       _lastSyncedTrackId = hostTrack.id;
+      _lastSeekAt = DateTime.now();
       await notifier.playTrack(hostTrack);
-      if (estimatedMs > 3000) {
-        Future.delayed(const Duration(milliseconds: 1200), () {
-          if (state.isInRoom && !state.isHost) {
-            notifier.seek(Duration(milliseconds: estimatedMs));
+      if (estimatedMs > 4000) {
+        final targetAfterLoad = (estimatedMs + 1500).clamp(0, maxDur);
+        Future.delayed(const Duration(milliseconds: 1500), () {
+          final current = ref.read(playerControllerProvider);
+          if (state.isInRoom &&
+              !state.isHost &&
+              current.currentTrack?.id == hostTrack.id &&
+              !current.isResolvingYouTube) {
+            final currentDrift =
+                (current.position.inMilliseconds - targetAfterLoad).abs();
+            if (currentDrift > 4500) {
+              _lastSeekAt = DateTime.now();
+              notifier.seek(Duration(milliseconds: targetAfterLoad));
+            }
           }
         });
       }
@@ -437,8 +458,14 @@ class JamController extends Notifier<JamState> {
     if (player.isPlaying != hostPlaying && !player.isResolvingYouTube) {
       await notifier.togglePlayPause();
     }
+
+    // Cooldown of 7s after any seek so YouTube IFrame buffering never triggers
+    // a repeated rewind loop.
+    final recentlySeeked = _lastSeekAt != null &&
+        DateTime.now().difference(_lastSeekAt!) < const Duration(seconds: 7);
     final drift = (player.position.inMilliseconds - estimatedMs).abs();
-    if (drift > 4500 && !player.isResolvingYouTube) {
+    if (drift > 6500 && !player.isResolvingYouTube && !recentlySeeked) {
+      _lastSeekAt = DateTime.now();
       await notifier.seek(Duration(milliseconds: estimatedMs));
     }
   }

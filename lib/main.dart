@@ -30,7 +30,11 @@ Future<void> main() async {
         settings: WebViewEnvironmentSettings(
           userDataFolder: p.join(supportDir.path, 'webview2_data'),
           additionalBrowserArguments:
-              '--autoplay-policy=no-user-gesture-required',
+              '--autoplay-policy=no-user-gesture-required '
+              '--disable-extensions '
+              '--disable-background-networking '
+              '--disable-sync '
+              '--no-first-run',
         ),
       );
     } catch (_) {

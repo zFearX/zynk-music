@@ -36,8 +36,8 @@ const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
 const GOOGLE_CLIENT_SECRET = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
 const SUPABASE_ANON_KEY = (process.env.SUPABASE_ANON_KEY || '').trim();
-const APP_LATEST_VERSION = (process.env.APP_LATEST_VERSION || '1.0.0').trim();
-const APP_LATEST_BUILD = Number(process.env.APP_LATEST_BUILD || 1);
+const APP_LATEST_VERSION = (process.env.APP_LATEST_VERSION || '1.1.1').trim();
+const APP_LATEST_BUILD = Number(process.env.APP_LATEST_BUILD || 5);
 const APP_WINDOWS_URL = (process.env.APP_WINDOWS_URL || '').trim();
 const APP_ANDROID_URL = (process.env.APP_ANDROID_URL || '').trim();
 const APP_RELEASE_NOTES = (process.env.APP_RELEASE_NOTES || 'Zynk Music pronto para ouvir com amigos!').trim();
@@ -1082,7 +1082,7 @@ function renderYouTubeEmbedHtml(videoId, candidates = [], initialGen = 1) {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
-  <title>Zynk Official YouTube Player</title>
+  <title>Zynk Player</title>
   <style>
     html, body, #player {
       margin: 0; padding: 0; width: 100%; height: 100%;
@@ -1669,12 +1669,24 @@ function pruneInactiveJamMembers(room) {
 
 function serializeJamRoom(room) {
   pruneInactiveJamMembers(room);
+  const now = Date.now();
   const memberProfiles = [...room.memberMap.values()].map((m) => ({
     id: m.id,
     name: m.name,
     photoUrl: m.photoUrl || null,
     isHost: m.id === room.hostId,
   }));
+  // Extrapolate live position strictly on the SERVER clock so clients with
+  // clock skew (ahead or behind Render UTC) NEVER enter a rewind/seek loop!
+  // Keeping stateTimestampMs null makes already-installed v1.1.0 clients fall
+  // back to elapsedMs = 0 and trust this exact server-extrapolated positionMs.
+  const basePos = Math.max(0, Number(room.positionMs || 0));
+  const elapsedMs = room.isPlaying
+    ? Math.max(0, now - (room.stateTimestampMs || now))
+    : 0;
+  const maxDur = Number(room.currentTrack?.durationMs || 0);
+  const livePositionMs =
+    maxDur > 0 ? Math.min(basePos + elapsedMs, maxDur) : basePos + elapsedMs;
   return {
     code: room.code,
     hostId: room.hostId,
@@ -1683,8 +1695,10 @@ function serializeJamRoom(room) {
     memberProfiles,
     currentTrack: room.currentTrack,
     isPlaying: room.isPlaying,
-    positionMs: room.positionMs,
-    stateTimestampMs: room.stateTimestampMs,
+    positionMs: livePositionMs,
+    livePositionMs,
+    stateTimestampMs: null,
+    serverNowMs: now,
     sharedQueue: room.sharedQueue,
     version: room.version,
   };
@@ -2505,13 +2519,34 @@ const server = http.createServer(async (req, res) => {
             existing.photoUrl = body.photoUrl ? String(body.photoUrl).trim() : null;
           }
         }
-        if (body.currentTrack !== undefined) room.currentTrack = body.currentTrack;
-        if (body.isPlaying !== undefined) room.isPlaying = Boolean(body.isPlaying);
-        if (body.positionMs !== undefined) room.positionMs = Number(body.positionMs || 0);
-        if (Array.isArray(body.sharedQueue)) room.sharedQueue = body.sharedQueue;
-        room.stateTimestampMs = now;
-        room.version += 1;
-        room.updatedAt = now;
+        if (mId === room.hostId) {
+          const prevTrackId = room.currentTrack?.id || null;
+          const nextTrackId = body.currentTrack?.id || prevTrackId;
+          const sameTrack = Boolean(prevTrackId && prevTrackId === nextTrackId);
+          const incomingPos =
+            body.positionMs !== undefined ? Math.max(0, Number(body.positionMs || 0)) : null;
+
+          if (body.currentTrack !== undefined) room.currentTrack = body.currentTrack;
+          if (body.isPlaying !== undefined) room.isPlaying = Boolean(body.isPlaying);
+          if (incomingPos !== null) {
+            // Ignore transient 0ms buffering glitches when the host is already
+            // playing mid-song on the same track, so guests never rewind to 0:00.
+            const isTransientZero =
+              sameTrack &&
+              room.isPlaying &&
+              room.positionMs > 4000 &&
+              incomingPos === 0;
+            if (!isTransientZero) {
+              room.positionMs = incomingPos;
+              room.stateTimestampMs = now;
+            }
+          } else {
+            room.stateTimestampMs = now;
+          }
+          if (Array.isArray(body.sharedQueue)) room.sharedQueue = body.sharedQueue;
+          room.version += 1;
+          room.updatedAt = now;
+        }
         sendJson(res, 200, serializeJamRoom(room));
         return;
       }
