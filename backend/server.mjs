@@ -2044,7 +2044,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    if (url.pathname.startsWith('/api/stream-audio/')) {
+        if (url.pathname.startsWith('/api/stream-audio/')) {
       if (!ENABLE_STREAM_PROXY) {
         sendJson(res, 404, { error: 'disabled' });
         return;
@@ -2064,18 +2064,39 @@ const server = http.createServer(async (req, res) => {
       const { spawn } = await import('node:child_process');
       const ytdlp = spawn('yt-dlp', ['-f', 'bestaudio', '-g', '--no-warnings', videoId]);
       let out = '';
+      
+      // ZYNK-GUARD: Evita ERR_HTTP_HEADERS_SENT e vazamento de processos
+      const safeRespond = (status, data) => {
+        if (res.headersSent || res.writableEnded) return;
+        if (status === 302) {
+          res.writeHead(302, { Location: data });
+          res.end();
+        } else {
+          sendJson(res, status, data);
+        }
+      };
+
+      // Se o celular desconectar (tela apagou, trocou de música, etc), mata o yt-dlp
+      req.on('close', () => {
+        if (!ytdlp.killed) {
+          ytdlp.kill('SIGKILL');
+        }
+      });
+
       ytdlp.stdout.on('data', (d) => { out += d; });
+      
       ytdlp.on('close', (code) => {
         if (code !== 0 || !out.trim()) {
-          sendJson(res, 502, { error: 'extract failed' });
+          safeRespond(502, { error: 'extract failed' });
           return;
         }
-        res.writeHead(302, { Location: out.trim().split('\n')[0] });
-        res.end();
+        safeRespond(302, out.trim().split('\n')[0]);
       });
+      
       ytdlp.on('error', () => {
-        sendJson(res, 502, { error: 'yt-dlp not installed' });
+        safeRespond(502, { error: 'yt-dlp not installed' });
       });
+      
       return;
     }
         // ZYNK-GUARD: NÃO REMOVER. Catálogo Spotify (metadata, sem Premium).
