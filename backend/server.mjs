@@ -2044,7 +2044,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-        if (url.pathname.startsWith('/api/stream-audio/')) {
+            if (url.pathname.startsWith('/api/stream-audio/')) {
       if (!ENABLE_STREAM_PROXY) {
         sendJson(res, 404, { error: 'disabled' });
         return;
@@ -2062,39 +2062,57 @@ const server = http.createServer(async (req, res) => {
       }
 
       const { spawn } = await import('node:child_process');
-      const ytdlp = spawn('yt-dlp', ['-f', 'bestaudio', '-g', '--no-warnings', videoId]);
+      // Pede o áudio em formato M4A (mais compatível com o player do Android)
+      const ytdlp = spawn('yt-dlp', ['-f', 'bestaudio[ext=m4a]/bestaudio', '-g', '--no-warnings', videoId]);
       let out = '';
       
-      // ZYNK-GUARD: Evita ERR_HTTP_HEADERS_SENT e vazamento de processos
-      const safeRespond = (status, data) => {
-        if (res.headersSent || res.writableEnded) return;
-        if (status === 302) {
-          res.writeHead(302, { Location: data });
-          res.end();
-        } else {
-          sendJson(res, status, data);
-        }
-      };
-
-      // Se o celular desconectar (tela apagou, trocou de música, etc), mata o yt-dlp
       req.on('close', () => {
-        if (!ytdlp.killed) {
-          ytdlp.kill('SIGKILL');
-        }
+        if (!ytdlp.killed) ytdlp.kill('SIGKILL');
       });
 
       ytdlp.stdout.on('data', (d) => { out += d; });
       
-      ytdlp.on('close', (code) => {
+      ytdlp.on('close', async (code) => {
         if (code !== 0 || !out.trim()) {
-          safeRespond(502, { error: 'extract failed' });
+          if (!res.headersSent) sendJson(res, 502, { error: 'extract failed' });
           return;
         }
-        safeRespond(302, out.trim().split('\n')[0]);
+        
+        const videoUrl = out.trim().split('\n')[0];
+        
+        // PROXY: Baixa o áudio do Google e repassa pro app
+        try {
+          const mediaResp = await fetch(videoUrl, {
+            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }
+          });
+          
+          if (!mediaResp.ok) {
+            if (!res.headersSent) sendJson(res, 502, { error: 'failed to fetch media' });
+            return;
+          }
+
+          if (!res.headersSent) {
+            res.writeHead(200, {
+              'Content-Type': 'audio/mp4', // M4A
+              'Accept-Ranges': 'bytes',
+            });
+          }
+          
+          const reader = mediaResp.body.getReader();
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            res.write(value);
+          }
+          res.end();
+        } catch (err) {
+          if (!res.headersSent) sendJson(res, 500, { error: 'proxy error' });
+          else res.end();
+        }
       });
       
       ytdlp.on('error', () => {
-        safeRespond(502, { error: 'yt-dlp not installed' });
+        if (!res.headersSent) sendJson(res, 502, { error: 'yt-dlp not installed' });
       });
       
       return;
