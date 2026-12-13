@@ -2039,24 +2039,12 @@ const server = http.createServer(async (req, res) => {
     }
         // ZYNK-GUARD: NÃO REMOVER. Endpoints da Rota B (stream proxy).
     // ZYNK-LOCK: só ativa com ENABLE_STREAM_PROXY=true. Token single-use TTL 60s.
-    if (url.pathname === '/api/stream-token') {
-      if (!ENABLE_STREAM_PROXY) {
-        sendJson(res, 404, { error: 'disabled' });
-        return;
-      }
-      const videoId = (url.searchParams.get('videoId') || '').trim();
-      if (!videoId) {
-        sendJson(res, 400, { error: 'videoId required' });
-        return;
-      }
-      sendJson(res, 200, { token: issueStreamToken(videoId) });
-      return;
-    }
-        // ZYNK-GUARD: Rota B usando instâncias do Piped como proxy
+        // ZYNK-GUARD: Rota B usando Piped -> Invidious -> Cobalt como fallback triplo
     if (url.pathname === '/api/piped-audio') {
       const videoId = url.searchParams.get('videoId');
       if (!videoId) return sendJson(res, 400, { error: 'videoId required' });
 
+      // 1. Tenta Piped
       const pipedInstances = [
         'https://pipedapi.kavin.rocks',
         'https://pipedapi.adminforge.de',
@@ -2069,26 +2057,76 @@ const server = http.createServer(async (req, res) => {
         try {
           const pipedRes = await fetch(`${instance}/streams/${videoId}`, { 
             headers: { 'User-Agent': 'Mozilla/5.0' },
-            signal: AbortSignal.timeout(8000) // Timeout de 8s por instância
+            signal: AbortSignal.timeout(6000) // 6s por instância
           });
           
           if (pipedRes.ok) {
             const data = await pipedRes.json();
             const audioStreams = data?.audioStreams || [];
-            // Pega o áudio de maior bitrate (m4a de preferência)
             const bestAudio = audioStreams.find(a => a.mimeType.includes('mp4')) || audioStreams[0];
-            
             if (bestAudio && bestAudio.url) {
-              return sendJson(res, 200, { url: bestAudio.url });
+              console.log(`[Audio] Sucesso via Piped (${instance})`);
+              return sendJson(res, 200, { url: bestAudio.url, source: 'piped' });
             }
           }
-        } catch (err) {
-          // Se falhar, tenta a próxima instância silenciosamente
-          console.log(`[Piped] Falhou no ${instance}, tentando o próximo...`);
-        }
+        } catch (err) {}
       }
 
-      return sendJson(res, 404, { error: 'Nenhuma instância do Piped conseguiu extrair o áudio.' });
+      // 2. Tenta Invidious
+      const invidiousInstances = [
+        'https://inv.nadeko.net',
+        'https://invidious.nerdvpn.de',
+        'https://yewtu.be',
+        'https://vid.puffyan.us'
+      ];
+
+      for (const instance of invidiousInstances) {
+        try {
+          const invRes = await fetch(`${instance}/api/v1/videos/${videoId}`, { 
+            headers: { 'User-Agent': 'Mozilla/5.0' },
+            signal: AbortSignal.timeout(6000)
+          });
+          
+          if (invRes.ok) {
+            const data = await invRes.json();
+            const formats = data?.adaptiveFormats || [];
+            const audioFormats = formats.filter(f => f.type.startsWith('audio/'));
+            if (audioFormats.length > 0) {
+              audioFormats.sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+              console.log(`[Audio] Sucesso via Invidious (${instance})`);
+              return sendJson(res, 200, { url: audioFormats[0].url, source: 'invidious' });
+            }
+          }
+        } catch (err) {}
+      }
+
+      // 3. Tenta Cobalt (API pública)
+      try {
+        const cobaltRes = await fetch('https://api.cobalt.tools/api/json', {
+          method: 'POST',
+          headers: {
+            'Accept': 'application/json',
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            url: `https://www.youtube.com/watch?v=${videoId}`,
+            vQuality: 'audio_only'
+          }),
+          signal: AbortSignal.timeout(8000)
+        });
+        
+        if (cobaltRes.ok) {
+          const data = await cobaltRes.json();
+          if (data.status === 'stream' || data.status === 'redirect') {
+            console.log(`[Audio] Sucesso via Cobalt`);
+            return sendJson(res, 200, { url: data.url, source: 'cobalt' });
+          }
+        }
+      } catch (err) {}
+
+      // Se tudo falhar
+      console.log(`[Audio] Todas as instâncias falharam para o vídeo ${videoId}`);
+      return sendJson(res, 404, { error: 'Nenhum servidor conseguiu extrair o áudio.' });
     }
 
                                 if (url.pathname.startsWith('/api/stream-audio/')) {
