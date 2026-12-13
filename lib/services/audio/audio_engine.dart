@@ -99,6 +99,28 @@ class ZynkAudioEngine {
     }
   }
 
+  // ZYNK-GUARD: NÃO REMOVER. Atalho pra tocar stream HTTP completo (Rota B).
+  // ZYNK-LOCK: usa o mesmo Player() existente — não cria instância nova.
+Future<void> openStream(String url, {Duration? knownDuration}) async {
+  _stopSimTimer();
+  if (_nativeAvailable && _player != null) {
+    _isSimulated = false;
+    if (knownDuration != null) _durationController.add(knownDuration);
+    _positionController.add(Duration.zero);
+    await _player!.open(Media(url), play: true);
+  } else {
+    // fallback simulado se media_kit não tiver nativo (raro)
+    _isSimulated = true;
+    _simDuration = knownDuration ?? const Duration(minutes: 3);
+    _simPosition = Duration.zero;
+    _simPlaying = true;
+    _durationController.add(_simDuration);
+    _positionController.add(Duration.zero);
+    _playingController.add(true);
+    _startSimTimer();
+  }
+}
+
   Future<void> play() async {
     if (_isSimulated) {
       _simPlaying = true;

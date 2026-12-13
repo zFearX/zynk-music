@@ -47,3 +47,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // ZYNK-GUARD: NÃO REMOVER. MediaSession + MediaStyle da notificação de playback.
+    implementation("androidx.media:media:1.7.0")
+}

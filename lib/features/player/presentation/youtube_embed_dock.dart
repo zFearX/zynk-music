@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,13 +10,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../app/theme/zynk_theme.dart';
 import '../../../main.dart' show zynkWebViewEnvironment;
 import '../../../services/sources/zynk_backend_service.dart';
+import '../../../services/sources/zynk_stream_config.dart';
 import '../controller/player_controller.dart';
 
-/// Persistent, official YouTube IFrame Player dock powered by [InAppWebView].
-///
-/// Supports free drag-and-drop positioning anywhere inside the viewport,
-/// step zoom (`-` / `+` buttons), and smooth corner drag resizing from 200px
-/// up to 640px without ever interrupting audio playback.
 class YouTubeEmbedDock extends ConsumerStatefulWidget {
   const YouTubeEmbedDock({
     super.key,
@@ -28,7 +25,8 @@ class YouTubeEmbedDock extends ConsumerStatefulWidget {
   ConsumerState<YouTubeEmbedDock> createState() => _YouTubeEmbedDockState();
 }
 
-class _YouTubeEmbedDockState extends ConsumerState<YouTubeEmbedDock> {
+class _YouTubeEmbedDockState extends ConsumerState<YouTubeEmbedDock>
+    with WidgetsBindingObserver {
   static const double _headerHeight = 32;
   static const double _minWidth = 200;
   static const double _maxDesktopWidth = 640;
@@ -40,11 +38,12 @@ class _YouTubeEmbedDockState extends ConsumerState<YouTubeEmbedDock> {
   bool _pageLoaded = false;
 
   double _dockWidth = 264;
-  Offset? _position; // null = anchored cleanly at bottom-right until dragged
+  Offset? _position;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _cmdSub = ref
         .read(youtubeCommandControllerProvider)
         .stream
@@ -57,9 +56,21 @@ class _YouTubeEmbedDockState extends ConsumerState<YouTubeEmbedDock> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _cmdSub?.cancel();
     _pollTimer?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // ZYNK-GUARD: NÃO REMOVER. Rota B usa media_kit (nativo), não precisa forçar play.
+    if (kEnableStreamProxy && Platform.isAndroid) return;
+    if (state == AppLifecycleState.paused) {
+      _webCtrl?.evaluateJavascript(
+        source: "document.querySelector('video')?.play()",
+      );
+    }
   }
 
   Future<void> _loadVideoInWebView(
@@ -208,6 +219,12 @@ class _YouTubeEmbedDockState extends ConsumerState<YouTubeEmbedDock> {
 
   @override
   Widget build(BuildContext context) {
+    // ZYNK-GUARD: NÃO REMOVER. Rota B no Android = SEM WebView do YouTube.
+    // ZYNK-LOCK: o WebView rouba áudio focus e pausa o media_kit com tela apagada.
+    if (kEnableStreamProxy && Platform.isAndroid) {
+      return const SizedBox.shrink();
+    }
+
     final dockState = ref.watch(
       playerControllerProvider.select(
         (s) => (
@@ -278,7 +295,6 @@ class _YouTubeEmbedDockState extends ConsumerState<YouTubeEmbedDock> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // Draggable top bar for moving the mini-player anywhere
                       MouseRegion(
                         cursor: SystemMouseCursors.grab,
                         child: GestureDetector(
@@ -387,7 +403,6 @@ class _YouTubeEmbedDockState extends ConsumerState<YouTubeEmbedDock> {
                           ),
                         ),
                       ),
-                      // Video surface + bottom-right smooth drag resize corner
                       Stack(
                         children: [
                           SizedBox(

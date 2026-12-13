@@ -64,7 +64,7 @@ void FlutterWindow::ShowTrayMinimizedHint() {
   wcsncpy_s(hint.szInfoTitle, L"Zynk Music continua tocando", _TRUNCATE);
   wcsncpy_s(
       hint.szInfo,
-      L"Minimizado na bandeja do sistema. Clique com o botão direito no ícone para sair.",
+      L"Minimizado na bandeja do sistema. Clique com o bot\u00E3o direito no \u00EDcone para sair.",
       _TRUNCATE);
   ::Shell_NotifyIconW(NIM_MODIFY, &hint);
 }

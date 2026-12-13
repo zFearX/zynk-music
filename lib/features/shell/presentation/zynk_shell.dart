@@ -1,6 +1,8 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:io' show Platform;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/zynk_theme.dart';
 import '../../../core/widgets/playlist_cover.dart';
@@ -22,7 +24,7 @@ import '../../player/presentation/queue_panel.dart';
 import '../../player/presentation/youtube_embed_dock.dart';
 import '../../search/presentation/top_search_bar.dart';
 
-class ZynkShell extends ConsumerWidget {
+class ZynkShell extends ConsumerStatefulWidget {
   const ZynkShell({
     super.key,
     required this.location,
@@ -32,11 +34,40 @@ class ZynkShell extends ConsumerWidget {
   final String location;
   final Widget child;
 
+  @override
+  ConsumerState<ZynkShell> createState() => _ZynkShellState();
+}
+
+class _ZynkShellState extends ConsumerState<ZynkShell> {
+  static const _ch = MethodChannel('zynk/playback');
+
+  @override
+  void initState() {
+    super.initState();
+    if (Platform.isAndroid) {
+      _ch.setMethodCallHandler((call) async {
+        if (call.method == 'onAction') {
+          final action = call.arguments as String?;
+          final controller = ref.read(playerControllerProvider.notifier);
+          if (action == 'play') {
+            if (!ref.read(playerControllerProvider).isPlaying) controller.togglePlayPause();
+          } else if (action == 'pause') {
+            if (ref.read(playerControllerProvider).isPlaying) controller.togglePlayPause();
+          } else if (action == 'next') {
+            controller.next();
+          } else if (action == 'prev') {
+            controller.previous();
+          }
+        }
+      });
+    }
+  }
+
   int get _selectedIndex {
-    if (location.startsWith('/search')) return 1;
-    if (location.startsWith('/library')) return 2;
-    if (location.startsWith('/recap')) return 3;
-    if (location.startsWith('/settings')) return 4;
+    if (widget.location.startsWith('/search')) return 1;
+    if (widget.location.startsWith('/library')) return 2;
+    if (widget.location.startsWith('/recap')) return 3;
+    if (widget.location.startsWith('/settings')) return 4;
     return 0;
   }
 
@@ -56,7 +87,7 @@ class ZynkShell extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     final isDesktop = width >= 900;
     final themeState = ref.watch(zynkThemeProvider);
@@ -86,7 +117,6 @@ class ZynkShell extends ConsumerWidget {
             Expanded(
               child: Row(
                 children: [
-                  // Spotify-style Left Sidebar
                   Container(
                     width: 248,
                     decoration: BoxDecoration(
@@ -98,7 +128,6 @@ class ZynkShell extends ConsumerWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        // Brand header
                         Padding(
                           padding: const EdgeInsets.fromLTRB(18, 20, 18, 16),
                           child: Row(
@@ -149,8 +178,7 @@ class ZynkShell extends ConsumerWidget {
                           onTap: () => _navigate(context, 4),
                         ),
                         const Padding(
-                          padding: EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 10),
+                          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                           child: Divider(height: 1),
                         ),
                         Padding(
@@ -174,27 +202,17 @@ class ZynkShell extends ConsumerWidget {
                                     tooltip: 'Importar Playlist (YouTube / Spotify)',
                                     visualDensity: VisualDensity.compact,
                                     onPressed: () async {
-                                      final imported =
-                                          await showImportPlaylistDialog(
-                                        context,
-                                        ref,
-                                      );
+                                      final imported = await showImportPlaylistDialog(context, ref);
                                       if (context.mounted && imported != null) {
-                                        context.go(
-                                          '/library?playlist=${imported.id}',
-                                        );
+                                        context.go('/library?playlist=${imported.id}');
                                       }
                                     },
-                                    icon: const Icon(
-                                      Icons.cloud_download_outlined,
-                                      size: 18,
-                                    ),
+                                    icon: const Icon(Icons.cloud_download_outlined, size: 18),
                                   ),
                                   IconButton(
                                     tooltip: 'Nova Playlist',
                                     visualDensity: VisualDensity.compact,
-                                    onPressed: () =>
-                                        showCreatePlaylistDialog(context, ref),
+                                    onPressed: () => showCreatePlaylistDialog(context, ref),
                                     icon: const Icon(Icons.add_rounded, size: 19),
                                   ),
                                 ],
@@ -234,8 +252,7 @@ class ZynkShell extends ConsumerWidget {
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(fontSize: 13.5),
                                   ),
-                                  onTap: () =>
-                                      context.go('/library?playlist=${pl.id}'),
+                                  onTap: () => context.go('/library?playlist=${pl.id}'),
                                 ),
                               );
                             },
@@ -244,8 +261,6 @@ class ZynkShell extends ConsumerWidget {
                       ],
                     ),
                   ),
-
-                  // Center column: TopBar (YT Music feel) + Active Screen
                   Expanded(
                     child: Column(
                       children: [
@@ -256,8 +271,7 @@ class ZynkShell extends ConsumerWidget {
                             color: themeState.preset.background,
                             border: Border(
                               bottom: BorderSide(
-                                color: themeState.preset.border
-                                    .withValues(alpha: 0.5),
+                                color: themeState.preset.border.withValues(alpha: 0.5),
                               ),
                             ),
                           ),
@@ -267,29 +281,16 @@ class ZynkShell extends ConsumerWidget {
                               const Spacer(),
                               if (appUpdate != null && appUpdate.hasUpdate) ...[
                                 FilledButton.icon(
-                                  onPressed: () => showAppUpdateDialog(
-                                    context,
-                                    ref,
-                                    appUpdate,
-                                  ),
+                                  onPressed: () => showAppUpdateDialog(context, ref, appUpdate),
                                   style: FilledButton.styleFrom(
                                     backgroundColor: themeState.accent,
                                     foregroundColor: Colors.black,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 8,
-                                    ),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                                   ),
-                                  icon: const Icon(
-                                    Icons.system_update_alt_rounded,
-                                    size: 16,
-                                  ),
+                                  icon: const Icon(Icons.system_update_alt_rounded, size: 16),
                                   label: Text(
                                     'Nova v${appUpdate.version}',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 12,
-                                    ),
+                                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
                                   ),
                                 ),
                                 const SizedBox(width: 8),
@@ -300,10 +301,7 @@ class ZynkShell extends ConsumerWidget {
                                   backgroundColor: jam.isInRoom
                                       ? themeState.accent.withValues(alpha: 0.22)
                                       : null,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 8,
-                                  ),
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                                 ),
                                 icon: Icon(
                                   Icons.spatial_audio_off_rounded,
@@ -314,46 +312,13 @@ class ZynkShell extends ConsumerWidget {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Text(
-                                      jam.isInRoom
-                                          ? '${jam.roomCode} • ${jam.members.length}'
-                                          : 'Zynk Jam',
+                                      jam.isInRoom ? '${jam.roomCode} • ${jam.members.length}' : 'Zynk Jam',
                                       style: TextStyle(
                                         fontWeight: FontWeight.w700,
                                         fontSize: 12.5,
-                                        color: jam.isInRoom
-                                            ? themeState.accent
-                                            : null,
+                                        color: jam.isInRoom ? themeState.accent : null,
                                       ),
                                     ),
-                                    if (jam.isInRoom &&
-                                        jam.members.isNotEmpty) ...[
-                                      const SizedBox(width: 8),
-                                      SizedBox(
-                                        width: (jam.members.take(3).length * 14.0) + 10,
-                                        height: 22,
-                                        child: Stack(
-                                          children: [
-                                            for (var i = 0;
-                                                i < jam.members.take(3).length;
-                                                i++)
-                                              Positioned(
-                                                left: i * 14.0,
-                                                child: ZynkUserAvatar(
-                                                  photoUrl:
-                                                      jam.members[i].photoUrl,
-                                                  initials:
-                                                      jam.members[i].initials,
-                                                  accent: themeState.accent,
-                                                  radius: 10,
-                                                  borderColor: themeState
-                                                      .preset.surface,
-                                                  borderWidth: 1.5,
-                                                ),
-                                              ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
                                   ],
                                 ),
                               ),
@@ -361,27 +326,20 @@ class ZynkShell extends ConsumerWidget {
                               IconButton(
                                 tooltip: 'Temas & Aparência',
                                 onPressed: () => context.go('/settings'),
-                                icon: Icon(
-                                  Icons.palette_outlined,
-                                  color: themeState.accent,
-                                ),
+                                icon: Icon(Icons.palette_outlined, color: themeState.accent),
                               ),
                               const SizedBox(width: 8),
                               _ClickableProfileButton(
-                                displayName:
-                                    auth.user?.displayName ?? 'Convidado',
+                                displayName: auth.user?.displayName ?? 'Convidado',
                                 initials: auth.user?.initials ?? 'ZM',
                                 photoUrl: auth.user?.photoUrl,
                                 accent: themeState.accent,
                                 surface: themeState.preset.surfaceElevated,
                                 border: themeState.preset.border,
-                                onEditProfile: () =>
-                                    showEditProfileDialog(context, ref),
+                                onEditProfile: () => showEditProfileDialog(context, ref),
                                 onOpenSettings: () => context.go('/settings'),
                                 onOpenRecap: () => context.go('/recap'),
-                                onSignOut: () => ref
-                                    .read(authControllerProvider.notifier)
-                                    .signOut(),
+                                onSignOut: () => ref.read(authControllerProvider.notifier).signOut(),
                               ),
                             ],
                           ),
@@ -392,8 +350,7 @@ class ZynkShell extends ConsumerWidget {
                               gradient: LinearGradient(
                                 colors: [
                                   themeState.accent.withValues(alpha: 0.08),
-                                  themeState.secondaryAccent
-                                      .withValues(alpha: 0.03),
+                                  themeState.secondaryAccent.withValues(alpha: 0.03),
                                   themeState.preset.background,
                                 ],
                                 stops: const [0.0, 0.22, 0.55],
@@ -403,11 +360,9 @@ class ZynkShell extends ConsumerWidget {
                             ),
                             child: Stack(
                               children: [
-                                child,
+                                widget.child,
                                 const Positioned.fill(
-                                  child: YouTubeEmbedDock(
-                                    defaultBottomMargin: 18,
-                                  ),
+                                  child: YouTubeEmbedDock(defaultBottomMargin: 18),
                                 ),
                               ],
                             ),
@@ -416,8 +371,6 @@ class ZynkShell extends ConsumerWidget {
                       ],
                     ),
                   ),
-
-                  // Collapsible Right Panels (Queue or Karaoke Lyrics)
                   if (showQueuePanel) const QueuePanel(),
                   if (showLyricsPanel) const LyricsSidePanel(),
                 ],
@@ -429,17 +382,13 @@ class ZynkShell extends ConsumerWidget {
       );
     }
 
-    // Mobile layout (Android / narrow screens)
     return Scaffold(
       appBar: AppBar(
         title: Row(
           children: [
             const ZynkLogo(size: 32, borderRadius: 9),
             const SizedBox(width: 10),
-            const Text(
-              'Zynk Music',
-              style: TextStyle(fontWeight: FontWeight.w800),
-            ),
+            const Text('Zynk Music', style: TextStyle(fontWeight: FontWeight.w800)),
           ],
         ),
         actions: [
@@ -460,7 +409,7 @@ class ZynkShell extends ConsumerWidget {
       ),
       body: Stack(
         children: [
-          child,
+          widget.child,
           const Positioned.fill(
             child: YouTubeEmbedDock(defaultBottomMargin: 84),
           ),
@@ -476,26 +425,10 @@ class ZynkShell extends ConsumerWidget {
         selectedIndex: _selectedIndex > 3 ? 0 : _selectedIndex,
         onDestinationSelected: (idx) => _navigate(context, idx),
         destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home_rounded),
-            label: 'Início',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.search_outlined),
-            selectedIcon: Icon(Icons.search_rounded),
-            label: 'Buscar',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.library_music_outlined),
-            selectedIcon: Icon(Icons.library_music_rounded),
-            label: 'Biblioteca',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.auto_graph_outlined),
-            selectedIcon: Icon(Icons.auto_graph_rounded),
-            label: 'Recap',
-          ),
+          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Início'),
+          NavigationDestination(icon: Icon(Icons.search_outlined), selectedIcon: Icon(Icons.search_rounded), label: 'Buscar'),
+          NavigationDestination(icon: Icon(Icons.library_music_outlined), selectedIcon: Icon(Icons.library_music_rounded), label: 'Biblioteca'),
+          NavigationDestination(icon: Icon(Icons.auto_graph_outlined), selectedIcon: Icon(Icons.auto_graph_rounded), label: 'Recap'),
         ],
       ),
     );
@@ -533,9 +466,7 @@ class _SidebarNavItem extends StatelessWidget {
                 Icon(
                   icon,
                   size: 21,
-                  color: selected
-                      ? accent
-                      : Theme.of(context).textTheme.bodySmall?.color,
+                  color: selected ? accent : Theme.of(context).textTheme.bodySmall?.color,
                 ),
                 const SizedBox(width: 12),
                 Text(
@@ -580,8 +511,7 @@ class _ClickableProfileButton extends StatefulWidget {
   final VoidCallback onSignOut;
 
   @override
-  State<_ClickableProfileButton> createState() =>
-      _ClickableProfileButtonState();
+  State<_ClickableProfileButton> createState() => _ClickableProfileButtonState();
 }
 
 class _ClickableProfileButtonState extends State<_ClickableProfileButton> {
@@ -599,14 +529,10 @@ class _ClickableProfileButtonState extends State<_ClickableProfileButton> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         onSelected: (value) {
           switch (value) {
-            case 'edit':
-              widget.onEditProfile();
-            case 'settings':
-              widget.onOpenSettings();
-            case 'recap':
-              widget.onOpenRecap();
-            case 'logout':
-              widget.onSignOut();
+            case 'edit': widget.onEditProfile();
+            case 'settings': widget.onOpenSettings();
+            case 'recap': widget.onOpenRecap();
+            case 'logout': widget.onSignOut();
           }
         },
         itemBuilder: (_) => const [
@@ -616,10 +542,7 @@ class _ClickableProfileButtonState extends State<_ClickableProfileButton> {
               children: [
                 Icon(Icons.edit_rounded, size: 18),
                 SizedBox(width: 10),
-                Text(
-                  'Editar perfil (foto & nome)',
-                  style: TextStyle(fontWeight: FontWeight.w600),
-                ),
+                Text('Editar perfil (foto & nome)', style: TextStyle(fontWeight: FontWeight.w600)),
               ],
             ),
           ),
@@ -648,19 +571,9 @@ class _ClickableProfileButtonState extends State<_ClickableProfileButton> {
             value: 'logout',
             child: Row(
               children: [
-                Icon(
-                  Icons.logout_rounded,
-                  size: 18,
-                  color: Color(0xFFFF5C77),
-                ),
+                Icon(Icons.logout_rounded, size: 18, color: Color(0xFFFF5C77)),
                 SizedBox(width: 10),
-                Text(
-                  'Sair / Trocar conta',
-                  style: TextStyle(
-                    color: Color(0xFFFF5C77),
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+                Text('Sair / Trocar conta', style: TextStyle(color: Color(0xFFFF5C77), fontWeight: FontWeight.w600)),
               ],
             ),
           ),
@@ -669,23 +582,13 @@ class _ClickableProfileButtonState extends State<_ClickableProfileButton> {
           duration: const Duration(milliseconds: 160),
           padding: const EdgeInsets.fromLTRB(6, 5, 10, 5),
           decoration: BoxDecoration(
-            color: _hovered
-                ? widget.accent.withValues(alpha: 0.14)
-                : widget.surface,
+            color: _hovered ? widget.accent.withValues(alpha: 0.14) : widget.surface,
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
               color: _hovered ? widget.accent : widget.border,
               width: _hovered ? 1.4 : 1.0,
             ),
-            boxShadow: _hovered
-                ? [
-                    BoxShadow(
-                      color: widget.accent.withValues(alpha: 0.2),
-                      blurRadius: 12,
-                      offset: const Offset(0, 3),
-                    ),
-                  ]
-                : null,
+            boxShadow: _hovered ? [BoxShadow(color: widget.accent.withValues(alpha: 0.2), blurRadius: 12, offset: const Offset(0, 3))] : null,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -703,18 +606,11 @@ class _ClickableProfileButtonState extends State<_ClickableProfileButton> {
                   widget.displayName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13,
-                  ),
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                 ),
               ),
               const SizedBox(width: 4),
-              Icon(
-                Icons.keyboard_arrow_down_rounded,
-                size: 18,
-                color: _hovered ? widget.accent : null,
-              ),
+              Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: _hovered ? widget.accent : null),
             ],
           ),
         ),

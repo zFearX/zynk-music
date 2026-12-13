@@ -47,7 +47,6 @@ class DesktopPlayerBar extends ConsumerWidget {
       ),
       child: Row(
         children: [
-          // Left: current track
           Expanded(
             flex: 3,
             child: track == null
@@ -131,34 +130,32 @@ class DesktopPlayerBar extends ConsumerWidget {
                               ],
                             ),
                           ),
-                        IconButton(
-                          tooltip: 'Curtir',
-                          onPressed: () async {
-                            await ref
-                                .read(libraryControllerProvider.notifier)
-                                .toggleLike(track.id);
-                            notifier.syncTrackLikedStatus(
-                              track.id,
-                              !track.isLiked,
-                            );
-                          },
-                          icon: Icon(
-                            track.isLiked
-                                ? Icons.favorite_rounded
-                                : Icons.favorite_border_rounded,
-                            color: track.isLiked
-                                ? const Color(0xFFFF3B5C)
-                                : themeState.preset.textSecondary,
-                            size: 20,
+                          IconButton(
+                            tooltip: 'Curtir',
+                            onPressed: () async {
+                              await ref
+                                  .read(libraryControllerProvider.notifier)
+                                  .toggleLike(track.id);
+                              notifier.syncTrackLikedStatus(
+                                track.id,
+                                !track.isLiked,
+                              );
+                            },
+                            icon: Icon(
+                              track.isLiked
+                                  ? Icons.favorite_rounded
+                                  : Icons.favorite_border_rounded,
+                              color: track.isLiked
+                                  ? const Color(0xFFFF3B5C)
+                                  : themeState.preset.textSecondary,
+                              size: 20,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
                     ),
                   ),
           ),
-
-          // Center: playback controls + seek
           Expanded(
             flex: 4,
             child: Column(
@@ -274,8 +271,6 @@ class DesktopPlayerBar extends ConsumerWidget {
               ],
             ),
           ),
-
-          // Right: notice, volume, queue toggle, fullscreen
           Expanded(
             flex: 3,
             child: Row(

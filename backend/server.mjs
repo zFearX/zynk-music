@@ -62,6 +62,29 @@ const blockedVideoIds = new Set();
 let ytSearchApiExhaustedUntil = 0;
 let trendingCache = null;
 const CACHE_TTL_MS = 1000 * 60 * 30; // 30 minutes
+// ZYNK-GUARD: NÃO REMOVER. Flag Rota B (default OFF).
+const ENABLE_STREAM_PROXY = process.env.ENABLE_STREAM_PROXY === 'true';
+const streamTokens = new Map();   // token -> { videoId, exp }
+const streamRateLimit = new Map(); // ip -> { count, reset }
+
+function issueStreamToken(videoId) {
+  const t = crypto.randomBytes(16).toString('hex');
+  streamTokens.set(t, { videoId, exp: Date.now() + 60_000 });
+  return t;
+}
+function consumeStreamToken(t) {
+  const e = streamTokens.get(t);
+  if (!e || Date.now() > e.exp) { streamTokens.delete(t); return null; }
+  streamTokens.delete(t);
+  return e.videoId;
+}
+function checkStreamRateLimit(ip) {
+  const now = Date.now();
+  const r = streamRateLimit.get(ip) ?? { count: 0, reset: now + 60_000 };
+  if (now > r.reset) { r.count = 0; r.reset = now + 60_000; }
+  r.count++; streamRateLimit.set(ip, r);
+  return r.count <= 30;
+}
 
 // Load persistent resolve + blocked video cache from disk for instant startup
 function loadDiskCache() {
@@ -2005,7 +2028,68 @@ const server = http.createServer(async (req, res) => {
       });
       return;
     }
+        // ZYNK-GUARD: NÃO REMOVER. Endpoints da Rota B (stream proxy).
+    // ZYNK-LOCK: só ativa com ENABLE_STREAM_PROXY=true. Token single-use TTL 60s.
+    if (url.pathname === '/api/stream-token') {
+      if (!ENABLE_STREAM_PROXY) {
+        sendJson(res, 404, { error: 'disabled' });
+        return;
+      }
+      const videoId = (url.searchParams.get('videoId') || '').trim();
+      if (!videoId) {
+        sendJson(res, 400, { error: 'videoId required' });
+        return;
+      }
+      sendJson(res, 200, { token: issueStreamToken(videoId) });
+      return;
+    }
 
+    if (url.pathname.startsWith('/api/stream-audio/')) {
+      if (!ENABLE_STREAM_PROXY) {
+        sendJson(res, 404, { error: 'disabled' });
+        return;
+      }
+      const ip = req.socket.remoteAddress ?? '?';
+      if (!checkStreamRateLimit(ip)) {
+        sendJson(res, 429, { error: 'rate limited' });
+        return;
+      }
+      const videoId = url.pathname.split('/').pop() || '';
+      const token = (url.searchParams.get('token') || '').trim();
+      if (consumeStreamToken(token) !== videoId) {
+        sendJson(res, 403, { error: 'bad token' });
+        return;
+      }
+
+      const { spawn } = await import('node:child_process');
+      const ytdlp = spawn('yt-dlp', ['-f', 'bestaudio', '-g', '--no-warnings', videoId]);
+      let out = '';
+      ytdlp.stdout.on('data', (d) => { out += d; });
+      ytdlp.on('close', (code) => {
+        if (code !== 0 || !out.trim()) {
+          sendJson(res, 502, { error: 'extract failed' });
+          return;
+        }
+        res.writeHead(302, { Location: out.trim().split('\n')[0] });
+        res.end();
+      });
+      ytdlp.on('error', () => {
+        sendJson(res, 502, { error: 'yt-dlp not installed' });
+      });
+      return;
+    }
+        // ZYNK-GUARD: NÃO REMOVER. Catálogo Spotify (metadata, sem Premium).
+    // ZYNK-LOCK: áudio continua vindo do YouTube via /api/resolve-youtube.
+    if (url.pathname === '/api/spotify/search') {
+      const q = (url.searchParams.get('q') || '').trim();
+      if (!q) {
+        sendJson(res, 400, { error: 'q required' });
+        return;
+      }
+      const tracks = await searchSpotify(q, 10);
+      sendJson(res, 200, { tracks });
+      return;
+    }
     // --- CONTINUOUS APP VERSION / UPDATES (AUTO GITHUB RELEASES + PATCH NOTES) ---
     if (url.pathname === '/api/app-version') {
       const now = Date.now();

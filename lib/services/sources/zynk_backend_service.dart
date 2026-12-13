@@ -316,9 +316,14 @@ class ZynkBackendService {
       _ => 'all',
     };
 
-    final uri = Uri.parse('$baseUrl/api/search').replace(
-      queryParameters: {'q': q, 'source': sourceParam},
-    );
+    // ZYNK-GUARD: NÃO REMOVER. Spotify entra como fonte de catálogo no /api/search.
+final uri = Uri.parse('$baseUrl/api/search').replace(
+  queryParameters: {
+    'q': q,
+    'source': sourceParam,
+    if (filter == MusicSource.spotify) 'includeSpotify': '1',
+  },
+);
 
     final resp = await http.get(uri).timeout(const Duration(seconds: 28));
     if (resp.statusCode != 200) {
@@ -655,6 +660,47 @@ class ZynkBackendService {
       return const [];
     }
   }
+
+  // ZYNK-GUARD: NÃO REMOVER. Rota B — token single-use pro stream de áudio.
+Future<String?> issueStreamToken({
+  required String baseUrl,
+  required String videoId,
+}) async {
+  try {
+    final uri = Uri.parse('$baseUrl/api/stream-token').replace(
+      queryParameters: {'videoId': videoId},
+    );
+    final resp = await http.get(uri).timeout(const Duration(seconds: 6));
+    if (resp.statusCode != 200) return null;
+    final d = jsonDecode(resp.body) as Map<String, dynamic>;
+    return d['token'] as String?;
+  } catch (_) {
+    return null;
+  }
+}
+
+// ZYNK-GUARD: NÃO REMOVER. Catálogo Spotify (metadata, sem Premium).
+// ZYNK-LOCK: áudio continua vindo do YouTube via resolveYouTubeCandidates.
+Future<List<Track>> searchSpotifyCatalog({
+  required String baseUrl,
+  required String query,
+}) async {
+  try {
+    final uri = Uri.parse('$baseUrl/api/spotify/search').replace(
+      queryParameters: {'q': query},
+    );
+    final resp = await http.get(uri).timeout(const Duration(seconds: 12));
+    if (resp.statusCode != 200) return const [];
+    final d = jsonDecode(resp.body) as Map<String, dynamic>;
+    final raw = (d['tracks'] as List<dynamic>?) ?? [];
+    return raw
+        .map((e) => _parseTrack(e as Map<String, dynamic>))
+        .where((t) => t.id.isNotEmpty)
+        .toList();
+  } catch (_) {
+    return const [];
+  }
+}
 
   String embedUrlForVideo(
     String baseUrl,
