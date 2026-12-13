@@ -13,6 +13,7 @@ process.on('unhandledRejection', (reason, promise) => {
 });
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ytdlpPath = path.join(__dirname, 'yt-dlp');
 const CACHE_FILE = path.join(__dirname, 'cache.json');
 const BACKUPS_FILE = path.join(__dirname, 'backups.json');
 
@@ -2070,7 +2071,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       const { spawn } = await import('node:child_process');
-      const ytdlp = spawn('yt-dlp', [
+      const ytdlp = spawn(ytdlpPath, [  // <-- MUDOU AQUI
         '-f', 'bestaudio[ext=m4a]/bestaudio', 
         '-g', 
         '--no-warnings', 
