@@ -2052,7 +2052,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-                            if (url.pathname.startsWith('/api/stream-audio/')) {
+                                if (url.pathname.startsWith('/api/stream-audio/')) {
       if (!ENABLE_STREAM_PROXY) {
         sendJson(res, 404, { error: 'disabled' });
         return;
@@ -2074,11 +2074,12 @@ const server = http.createServer(async (req, res) => {
         '-f', 'bestaudio[ext=m4a]/bestaudio', 
         '-g', 
         '--no-warnings', 
-        '--extractor-args', 'youtube:player_client=android,ios', // <-- BYPASS DO BLOQUEIO
+        '--extractor-args', 'youtube:player_client=android,ios',
         videoId
       ]);
       
       let out = '';
+      let errOut = ''; // NOVO
       let isDone = false;
 
       const timeout = setTimeout(() => {
@@ -2094,12 +2095,19 @@ const server = http.createServer(async (req, res) => {
       });
 
       ytdlp.stdout.on('data', (d) => { out += d; });
+      ytdlp.stderr.on('data', (d) => { errOut += d; }); // NOVO
       
       ytdlp.on('close', (code) => {
         isDone = true;
         clearTimeout(timeout);
         if (code !== 0 || !out.trim()) {
-          if (!res.headersSent) sendJson(res, 502, { error: 'extract failed' });
+          if (!res.headersSent) {
+            // NOVO: Retorna o erro exato do yt-dlp
+            sendJson(res, 502, { 
+              error: 'extract failed', 
+              details: errOut.slice(0, 800) 
+            });
+          }
           return;
         }
         if (!res.headersSent) {
