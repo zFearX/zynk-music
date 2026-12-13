@@ -2044,7 +2044,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-            if (url.pathname.startsWith('/api/stream-audio/')) {
+                if (url.pathname.startsWith('/api/stream-audio/')) {
       if (!ENABLE_STREAM_PROXY) {
         sendJson(res, 404, { error: 'disabled' });
         return;
@@ -2062,7 +2062,9 @@ const server = http.createServer(async (req, res) => {
       }
 
       const { spawn } = await import('node:child_process');
-      // Pede o áudio em formato M4A (mais compatível com o player do Android)
+      const { Readable } = await import('node:stream');
+      
+      // Pede o áudio em formato m4a (mais compatível com Android)
       const ytdlp = spawn('yt-dlp', ['-f', 'bestaudio[ext=m4a]/bestaudio', '-g', '--no-warnings', videoId]);
       let out = '';
       
@@ -2080,31 +2082,27 @@ const server = http.createServer(async (req, res) => {
         
         const videoUrl = out.trim().split('\n')[0];
         
-        // PROXY: Baixa o áudio do Google e repassa pro app
         try {
           const mediaResp = await fetch(videoUrl, {
             headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }
           });
           
           if (!mediaResp.ok) {
-            if (!res.headersSent) sendJson(res, 502, { error: 'failed to fetch media' });
+            if (!res.headersSent) sendJson(res, 502, { error: 'fetch failed' });
             return;
           }
 
           if (!res.headersSent) {
             res.writeHead(200, {
-              'Content-Type': 'audio/mp4', // M4A
+              'Content-Type': mediaResp.headers.get('content-type') || 'audio/mp4',
+              'Content-Length': mediaResp.headers.get('content-length') || '',
               'Accept-Ranges': 'bytes',
             });
           }
           
-          const reader = mediaResp.body.getReader();
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            res.write(value);
-          }
-          res.end();
+          // Repassa o stream do Google direto pro app
+          Readable.fromWeb(mediaResp.body).pipe(res);
+          
         } catch (err) {
           if (!res.headersSent) sendJson(res, 500, { error: 'proxy error' });
           else res.end();

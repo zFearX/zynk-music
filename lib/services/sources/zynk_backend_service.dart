@@ -662,22 +662,24 @@ final uri = Uri.parse('$baseUrl/api/search').replace(
   }
 
   // ZYNK-GUARD: NÃO REMOVER. Rota B — token single-use pro stream de áudio.
-Future<String?> issueStreamToken({
-  required String baseUrl,
-  required String videoId,
-}) async {
-  try {
-    final uri = Uri.parse('$baseUrl/api/stream-token').replace(
-      queryParameters: {'videoId': videoId},
-    );
-    final resp = await http.get(uri).timeout(const Duration(seconds: 6));
-    if (resp.statusCode != 200) return null;
-    final d = jsonDecode(resp.body) as Map<String, dynamic>;
-    return d['token'] as String?;
-  } catch (_) {
-    return null;
+  // ZYNK-GUARD: NÃO REMOVER. Timeout alto porque o Render free hiberna.
+  Future<String?> issueStreamToken({
+    required String baseUrl,
+    required String videoId,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/stream-token').replace(
+        queryParameters: {'videoId': videoId},
+      );
+      // MUDANÇA AQUI: de 6 para 60
+      final resp = await http.get(uri).timeout(const Duration(seconds: 60));
+      if (resp.statusCode != 200) return null;
+      final d = jsonDecode(resp.body) as Map<String, dynamic>;
+      return d['token'] as String?;
+    } catch (_) {
+      return null;
+    }
   }
-}
 
 // ZYNK-GUARD: NÃO REMOVER. Catálogo Spotify (metadata, sem Premium).
 // ZYNK-LOCK: áudio continua vindo do YouTube via resolveYouTubeCandidates.
