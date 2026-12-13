@@ -2052,7 +2052,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-                        if (url.pathname.startsWith('/api/stream-audio/')) {
+                            if (url.pathname.startsWith('/api/stream-audio/')) {
       if (!ENABLE_STREAM_PROXY) {
         sendJson(res, 404, { error: 'disabled' });
         return;
@@ -2070,11 +2070,17 @@ const server = http.createServer(async (req, res) => {
       }
 
       const { spawn } = await import('node:child_process');
-      const ytdlp = spawn('yt-dlp', ['-f', 'bestaudio[ext=m4a]/bestaudio', '-g', '--no-warnings', videoId]);
+      const ytdlp = spawn('yt-dlp', [
+        '-f', 'bestaudio[ext=m4a]/bestaudio', 
+        '-g', 
+        '--no-warnings', 
+        '--extractor-args', 'youtube:player_client=android,ios', // <-- BYPASS DO BLOQUEIO
+        videoId
+      ]);
+      
       let out = '';
       let isDone = false;
 
-      // ZYNK-GUARD: Timeout de 15s para não travar o Render Free
       const timeout = setTimeout(() => {
         if (!isDone && !ytdlp.killed) {
           ytdlp.kill('SIGKILL');
@@ -2097,7 +2103,6 @@ const server = http.createServer(async (req, res) => {
           return;
         }
         if (!res.headersSent) {
-          // Volta pro redirect 302 (que é mais leve pro Render do que proxiar)
           res.writeHead(302, { Location: out.trim().split('\n')[0] });
           res.end();
         }
