@@ -2044,7 +2044,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-                if (url.pathname.startsWith('/api/stream-audio/')) {
+                    if (url.pathname.startsWith('/api/stream-audio/')) {
       if (!ENABLE_STREAM_PROXY) {
         sendJson(res, 404, { error: 'disabled' });
         return;
@@ -2062,9 +2062,6 @@ const server = http.createServer(async (req, res) => {
       }
 
       const { spawn } = await import('node:child_process');
-      const { Readable } = await import('node:stream');
-      
-      // Pede o áudio em formato m4a (mais compatível com Android)
       const ytdlp = spawn('yt-dlp', ['-f', 'bestaudio[ext=m4a]/bestaudio', '-g', '--no-warnings', videoId]);
       let out = '';
       
@@ -2074,38 +2071,14 @@ const server = http.createServer(async (req, res) => {
 
       ytdlp.stdout.on('data', (d) => { out += d; });
       
-      ytdlp.on('close', async (code) => {
+      ytdlp.on('close', (code) => {
         if (code !== 0 || !out.trim()) {
           if (!res.headersSent) sendJson(res, 502, { error: 'extract failed' });
           return;
         }
-        
-        const videoUrl = out.trim().split('\n')[0];
-        
-        try {
-          const mediaResp = await fetch(videoUrl, {
-            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }
-          });
-          
-          if (!mediaResp.ok) {
-            if (!res.headersSent) sendJson(res, 502, { error: 'fetch failed' });
-            return;
-          }
-
-          if (!res.headersSent) {
-            res.writeHead(200, {
-              'Content-Type': mediaResp.headers.get('content-type') || 'audio/mp4',
-              'Content-Length': mediaResp.headers.get('content-length') || '',
-              'Accept-Ranges': 'bytes',
-            });
-          }
-          
-          // Repassa o stream do Google direto pro app
-          Readable.fromWeb(mediaResp.body).pipe(res);
-          
-        } catch (err) {
-          if (!res.headersSent) sendJson(res, 500, { error: 'proxy error' });
-          else res.end();
+        if (!res.headersSent) {
+          res.writeHead(302, { Location: out.trim().split('\n')[0] });
+          res.end();
         }
       });
       
