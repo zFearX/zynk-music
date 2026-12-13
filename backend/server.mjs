@@ -2052,6 +2052,44 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 200, { token: issueStreamToken(videoId) });
       return;
     }
+        // ZYNK-GUARD: Rota B usando instâncias do Piped como proxy
+    if (url.pathname === '/api/piped-audio') {
+      const videoId = url.searchParams.get('videoId');
+      if (!videoId) return sendJson(res, 400, { error: 'videoId required' });
+
+      const pipedInstances = [
+        'https://pipedapi.kavin.rocks',
+        'https://pipedapi.adminforge.de',
+        'https://api.piped.yt',
+        'https://pipedapi.reallyaweso.me',
+        'https://piped-api.privacy.com.de'
+      ];
+
+      for (const instance of pipedInstances) {
+        try {
+          const pipedRes = await fetch(`${instance}/streams/${videoId}`, { 
+            headers: { 'User-Agent': 'Mozilla/5.0' },
+            signal: AbortSignal.timeout(8000) // Timeout de 8s por instância
+          });
+          
+          if (pipedRes.ok) {
+            const data = await pipedRes.json();
+            const audioStreams = data?.audioStreams || [];
+            // Pega o áudio de maior bitrate (m4a de preferência)
+            const bestAudio = audioStreams.find(a => a.mimeType.includes('mp4')) || audioStreams[0];
+            
+            if (bestAudio && bestAudio.url) {
+              return sendJson(res, 200, { url: bestAudio.url });
+            }
+          }
+        } catch (err) {
+          // Se falhar, tenta a próxima instância silenciosamente
+          console.log(`[Piped] Falhou no ${instance}, tentando o próximo...`);
+        }
+      }
+
+      return sendJson(res, 404, { error: 'Nenhuma instância do Piped conseguiu extrair o áudio.' });
+    }
 
                                 if (url.pathname.startsWith('/api/stream-audio/')) {
       if (!ENABLE_STREAM_PROXY) {
