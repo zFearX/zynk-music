@@ -4,6 +4,14 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
+// ZYNK-GUARD: Evita que o servidor caia por erros não tratados (Render Free).
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught Exception:', err);
+});
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('Unhandled Rejection at:', promise, 'reason:', reason);
+});
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CACHE_FILE = path.join(__dirname, 'cache.json');
 const BACKUPS_FILE = path.join(__dirname, 'backups.json');
@@ -2044,7 +2052,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-                    if (url.pathname.startsWith('/api/stream-audio/')) {
+                        if (url.pathname.startsWith('/api/stream-audio/')) {
       if (!ENABLE_STREAM_PROXY) {
         sendJson(res, 404, { error: 'disabled' });
         return;
@@ -2064,25 +2072,40 @@ const server = http.createServer(async (req, res) => {
       const { spawn } = await import('node:child_process');
       const ytdlp = spawn('yt-dlp', ['-f', 'bestaudio[ext=m4a]/bestaudio', '-g', '--no-warnings', videoId]);
       let out = '';
-      
+      let isDone = false;
+
+      // ZYNK-GUARD: Timeout de 15s para não travar o Render Free
+      const timeout = setTimeout(() => {
+        if (!isDone && !ytdlp.killed) {
+          ytdlp.kill('SIGKILL');
+          if (!res.headersSent) sendJson(res, 504, { error: 'yt-dlp timeout' });
+        }
+      }, 15000);
+
       req.on('close', () => {
+        clearTimeout(timeout);
         if (!ytdlp.killed) ytdlp.kill('SIGKILL');
       });
 
       ytdlp.stdout.on('data', (d) => { out += d; });
       
       ytdlp.on('close', (code) => {
+        isDone = true;
+        clearTimeout(timeout);
         if (code !== 0 || !out.trim()) {
           if (!res.headersSent) sendJson(res, 502, { error: 'extract failed' });
           return;
         }
         if (!res.headersSent) {
+          // Volta pro redirect 302 (que é mais leve pro Render do que proxiar)
           res.writeHead(302, { Location: out.trim().split('\n')[0] });
           res.end();
         }
       });
       
       ytdlp.on('error', () => {
+        isDone = true;
+        clearTimeout(timeout);
         if (!res.headersSent) sendJson(res, 502, { error: 'yt-dlp not installed' });
       });
       
