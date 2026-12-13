@@ -2071,11 +2071,12 @@ const server = http.createServer(async (req, res) => {
       }
 
       const { spawn } = await import('node:child_process');
-      const ytdlp = spawn(ytdlpPath, [  // <-- MUDOU AQUI
-        '-f', 'bestaudio[ext=m4a]/bestaudio', 
+            const ytdlp = spawn(ytdlpPath, [
+        '-f', 'ba[ext=m4a]/ba', 
         '-g', 
         '--no-warnings', 
-        '--extractor-args', 'youtube:player_client=android,ios',
+        '--no-playlist',
+        '--extractor-args', 'youtube:player_client=android',
         videoId
       ]);
       
