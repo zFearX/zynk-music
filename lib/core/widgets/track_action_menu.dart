@@ -11,6 +11,7 @@ import '../models/track.dart';
 import 'playlist_cover.dart';
 import 'source_badge.dart';
 import 'track_artwork.dart';
+import 'mp3_download_dialog.dart';
 
 /// Wraps any Track card or list tile to provide a rich desktop right-click
 /// context menu positioned directly at the cursor.
@@ -218,6 +219,10 @@ Future<void> showTrackContextMenu(
         value: 'copy',
         child: _CtxItem(Icons.copy_rounded, 'Copiar nome da música'),
       ),
+      const PopupMenuItem(
+        value: 'download_mp3',
+        child: _CtxItem(Icons.download_rounded, 'Baixar MP3'),
+      ),
       if (playlistId != null) ...[
         const PopupMenuDivider(height: 8),
         const PopupMenuItem(
@@ -234,6 +239,8 @@ Future<void> showTrackContextMenu(
 
   if (!context.mounted || choice == null) return;
   switch (choice) {
+    case 'download_mp3':
+      await showMp3DownloadDialog(context, ref, track);
     case 'play':
       await ref.read(libraryControllerProvider.notifier).saveTrackToLibrary(track);
       await ref.read(playerControllerProvider.notifier).playTrack(
@@ -373,6 +380,14 @@ Future<void> showTrackActionSheet(
                 ),
               ),
               const Divider(height: 12),
+              ListTile(
+                leading: const Icon(Icons.download_rounded),
+                title: const Text('Baixar MP3'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  showMp3DownloadDialog(context, ref, track);
+                },
+              ),
               ListTile(
                 leading: const Icon(Icons.play_arrow_rounded),
                 title: const Text('Tocar agora'),

@@ -3,6 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { createMp3DownloadHandler } from './mp3-download.mjs';
+
+const handleMp3Download = createMp3DownloadHandler();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CACHE_FILE = path.join(__dirname, 'cache.json');
@@ -1903,6 +1906,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   const url = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
+  if (await handleMp3Download(req, res, url)) return;
 
   try {
     if (url.pathname === '/' && req.method === 'GET') {

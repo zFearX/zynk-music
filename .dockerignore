@@ -1,0 +1,10 @@
+.git
+.dart_tool
+build
+dist
+backend/.env
+backend/cache.json
+backend/social.json
+backend/backups.json
+backend/feedback.json
+**/node_modules
