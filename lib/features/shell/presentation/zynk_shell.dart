@@ -1,15 +1,16 @@
 import 'dart:io' show Platform;
-import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/zynk_theme.dart';
 import '../../../core/widgets/playlist_cover.dart';
+import '../../../core/widgets/pocket_mode_overlay.dart';
 import '../../../core/widgets/track_action_menu.dart';
 import '../../../core/widgets/update_dialog.dart';
 import '../../../core/widgets/user_avatar.dart';
 import '../../../core/widgets/zynk_logo.dart';
+import '../../../services/platform/android_playback_bridge.dart';
 import '../../../services/sources/zynk_backend_service.dart';
 import '../../auth/controller/auth_controller.dart';
 import '../../auth/presentation/edit_profile_dialog.dart';
@@ -39,28 +40,31 @@ class ZynkShell extends ConsumerStatefulWidget {
 }
 
 class _ZynkShellState extends ConsumerState<ZynkShell> {
-  static const _ch = MethodChannel('zynk/playback');
+  bool _isInPipMode = false;
 
   @override
   void initState() {
     super.initState();
-    if (Platform.isAndroid) {
-      _ch.setMethodCallHandler((call) async {
-        if (call.method == 'onAction') {
-          final action = call.arguments as String?;
-          final controller = ref.read(playerControllerProvider.notifier);
-          if (action == 'play') {
-            if (!ref.read(playerControllerProvider).isPlaying) controller.togglePlayPause();
-          } else if (action == 'pause') {
-            if (ref.read(playerControllerProvider).isPlaying) controller.togglePlayPause();
-          } else if (action == 'next') {
-            controller.next();
-          } else if (action == 'prev') {
-            controller.previous();
-          }
+    AndroidPlaybackBridge.bindCallbacks(
+      onMediaAction: (action) {
+        final controller = ref.read(playerControllerProvider.notifier);
+        final isPlaying = ref.read(playerControllerProvider).isPlaying;
+        if (action == 'play') {
+          if (!isPlaying) controller.togglePlayPause();
+        } else if (action == 'pause') {
+          if (isPlaying) controller.togglePlayPause();
+        } else if (action == 'next') {
+          controller.next();
+        } else if (action == 'prev') {
+          controller.previous();
         }
-      });
-    }
+      },
+      onPipChanged: (inPip) {
+        if (mounted) {
+          setState(() => _isInPipMode = inPip);
+        }
+      },
+    );
   }
 
   int get _selectedIndex {
@@ -100,6 +104,7 @@ class _ZynkShellState extends ConsumerState<ZynkShell> {
     final library = ref.watch(libraryControllerProvider);
     final auth = ref.watch(authControllerProvider);
     final jam = ref.watch(jamControllerProvider);
+    final pocketMode = ref.watch(pocketModeProvider);
     final appUpdate = ref.watch(appVersionProvider).value;
 
     if (shouldAutoPromptUpdate(appUpdate)) {
@@ -382,55 +387,101 @@ class _ZynkShellState extends ConsumerState<ZynkShell> {
       );
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          children: [
-            const ZynkLogo(size: 32, borderRadius: 9),
-            const SizedBox(width: 10),
-            const Text('Zynk Music', style: TextStyle(fontWeight: FontWeight.w800)),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Zynk Jam (Ouvir Juntos)',
-            onPressed: () => showZynkJamDialog(context, ref),
-            icon: Icon(
-              Icons.spatial_audio_off_rounded,
-              color: jam.isInRoom ? themeState.accent : null,
+    final mobileScaffold = Scaffold(
+      appBar: _isInPipMode
+          ? null
+          : AppBar(
+              title: Row(
+                children: [
+                  const ZynkLogo(size: 32, borderRadius: 9),
+                  const SizedBox(width: 10),
+                  const Text(
+                    'Zynk Music',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ],
+              ),
+              actions: [
+                if (Platform.isAndroid)
+                  IconButton(
+                    tooltip: 'Picture-in-Picture (Janela flutuante)',
+                    onPressed: () => AndroidPlaybackBridge.enterPip(),
+                    icon: const Icon(Icons.picture_in_picture_alt_rounded),
+                  ),
+                IconButton(
+                  tooltip: 'Modo Bolso (Tela Preta OLED)',
+                  onPressed: () =>
+                      ref.read(pocketModeProvider.notifier).enable(),
+                  icon: const Icon(Icons.bedtime_outlined),
+                ),
+                IconButton(
+                  tooltip: 'Zynk Jam (Ouvir Juntos)',
+                  onPressed: () => showZynkJamDialog(context, ref),
+                  icon: Icon(
+                    Icons.spatial_audio_off_rounded,
+                    color: jam.isInRoom ? themeState.accent : null,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Temas & Ajustes',
+                  onPressed: () => context.go('/settings'),
+                  icon: const Icon(Icons.palette_outlined),
+                ),
+              ],
             ),
-          ),
-          IconButton(
-            tooltip: 'Temas & Ajustes',
-            onPressed: () => context.go('/settings'),
-            icon: const Icon(Icons.palette_outlined),
-          ),
-        ],
-      ),
       body: Stack(
         children: [
-          widget.child,
-          const Positioned.fill(
-            child: YouTubeEmbedDock(defaultBottomMargin: 84),
+          if (!_isInPipMode) widget.child,
+          Positioned.fill(
+            child: YouTubeEmbedDock(
+              defaultBottomMargin: _isInPipMode ? 4 : 84,
+            ),
           ),
-          const Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: MobileMiniPlayer(),
-          ),
+          if (!_isInPipMode)
+            const Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: MobileMiniPlayer(),
+            ),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedIndex > 3 ? 0 : _selectedIndex,
-        onDestinationSelected: (idx) => _navigate(context, idx),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Início'),
-          NavigationDestination(icon: Icon(Icons.search_outlined), selectedIcon: Icon(Icons.search_rounded), label: 'Buscar'),
-          NavigationDestination(icon: Icon(Icons.library_music_outlined), selectedIcon: Icon(Icons.library_music_rounded), label: 'Biblioteca'),
-          NavigationDestination(icon: Icon(Icons.auto_graph_outlined), selectedIcon: Icon(Icons.auto_graph_rounded), label: 'Recap'),
-        ],
-      ),
+      bottomNavigationBar: _isInPipMode
+          ? null
+          : NavigationBar(
+              selectedIndex: _selectedIndex > 3 ? 0 : _selectedIndex,
+              onDestinationSelected: (idx) => _navigate(context, idx),
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.home_outlined),
+                  selectedIcon: Icon(Icons.home_rounded),
+                  label: 'Início',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.search_outlined),
+                  selectedIcon: Icon(Icons.search_rounded),
+                  label: 'Buscar',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.library_music_outlined),
+                  selectedIcon: Icon(Icons.library_music_rounded),
+                  label: 'Biblioteca',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.auto_graph_outlined),
+                  selectedIcon: Icon(Icons.auto_graph_rounded),
+                  label: 'Recap',
+                ),
+              ],
+            ),
+    );
+
+    if (!pocketMode) return mobileScaffold;
+    return Stack(
+      children: [
+        mobileScaffold,
+        const PocketModeOverlay(),
+      ],
     );
   }
 }

@@ -316,14 +316,9 @@ class ZynkBackendService {
       _ => 'all',
     };
 
-    // ZYNK-GUARD: NÃO REMOVER. Spotify entra como fonte de catálogo no /api/search.
-final uri = Uri.parse('$baseUrl/api/search').replace(
-  queryParameters: {
-    'q': q,
-    'source': sourceParam,
-    if (filter == MusicSource.spotify) 'includeSpotify': '1',
-  },
-);
+    final uri = Uri.parse('$baseUrl/api/search').replace(
+      queryParameters: {'q': q, 'source': sourceParam},
+    );
 
     final resp = await http.get(uri).timeout(const Duration(seconds: 28));
     if (resp.statusCode != 200) {
@@ -660,49 +655,6 @@ final uri = Uri.parse('$baseUrl/api/search').replace(
       return const [];
     }
   }
-
-  // ZYNK-GUARD: NÃO REMOVER. Rota B — token single-use pro stream de áudio.
-  // ZYNK-GUARD: NÃO REMOVER. Timeout alto porque o Render free hiberna.
-  Future<String?> issueStreamToken({
-    required String baseUrl,
-    required String videoId,
-  }) async {
-    try {
-      final uri = Uri.parse('$baseUrl/api/stream-token').replace(
-        queryParameters: {'videoId': videoId},
-      );
-      // MUDANÇA AQUI: de 6 para 60
-      final resp = await http.get(uri).timeout(const Duration(seconds: 60));
-      if (resp.statusCode != 200) return null;
-      final d = jsonDecode(resp.body) as Map<String, dynamic>;
-      return d['token'] as String?;
-    } catch (_) {
-      return null;
-    }
-  }
-
-// ZYNK-GUARD: NÃO REMOVER. Catálogo Spotify (metadata, sem Premium).
-// ZYNK-LOCK: áudio continua vindo do YouTube via resolveYouTubeCandidates.
-Future<List<Track>> searchSpotifyCatalog({
-  required String baseUrl,
-  required String query,
-}) async {
-  try {
-    final uri = Uri.parse('$baseUrl/api/spotify/search').replace(
-      queryParameters: {'q': query},
-    );
-    final resp = await http.get(uri).timeout(const Duration(seconds: 12));
-    if (resp.statusCode != 200) return const [];
-    final d = jsonDecode(resp.body) as Map<String, dynamic>;
-    final raw = (d['tracks'] as List<dynamic>?) ?? [];
-    return raw
-        .map((e) => _parseTrack(e as Map<String, dynamic>))
-        .where((t) => t.id.isNotEmpty)
-        .toList();
-  } catch (_) {
-    return const [];
-  }
-}
 
   String embedUrlForVideo(
     String baseUrl,

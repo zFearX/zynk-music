@@ -2,8 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:flutter/foundation.dart' show debugPrint;
-import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/zynk_database.dart';
@@ -12,8 +10,8 @@ import '../../../core/models/play_event.dart';
 import '../../../core/models/track.dart';
 import '../../../services/audio/audio_engine.dart';
 import '../../../services/discord/discord_rpc_service.dart';
+import '../../../services/platform/android_playback_bridge.dart';
 import '../../../services/sources/zynk_backend_service.dart';
-import '../../../services/sources/zynk_stream_config.dart';
 import '../../recap/controller/recap_controller.dart';
 
 enum ZynkRepeatMode { off, all, one }
@@ -81,8 +79,12 @@ class PlayerState {
   final ZynkRepeatMode repeatMode;
   final bool autoplayEnabled;
 
+  /// Priority queue populated by "Tocar a seguir (Play Next)".
   final List<Track> playNextQueue;
+
+  /// Standard queue populated by playlist/context or "Adicionar à fila".
   final List<Track> upNextQueue;
+
   final List<Track> history;
   final bool showQueuePanel;
   final bool showLyricsPanel;
@@ -212,6 +214,14 @@ class PlayerController extends Notifier<PlayerState> {
     final periodicRefresh =
         next.isPlaying && elapsedSinceSync > 20000;
 
+    if (trackChanged || playingChanged) {
+      if (trackChanged) {
+        unawaited(AndroidPlaybackBridge.updateMetadata(track, next.isPlaying));
+      } else {
+        unawaited(AndroidPlaybackBridge.updatePlaybackState(next.isPlaying));
+      }
+    }
+
     if (trackChanged || playingChanged || durChanged || seeked || periodicRefresh) {
       _rpcTrackId = track?.id;
       _rpcPlaying = next.isPlaying;
@@ -266,6 +276,9 @@ class PlayerController extends Notifier<PlayerState> {
     );
   }
 
+  /// Syncs state from [YouTubeEmbedDock]. Strictly guards by [reportedGen] and
+  /// [isSwitching] so stale ENDED states from a previous video NEVER trigger
+  /// accidental multi-track skipping.
   void updateFromYouTubeEmbed({
     required int positionMs,
     required int durationMs,
@@ -285,6 +298,7 @@ class PlayerController extends Notifier<PlayerState> {
 
     if (isSwitching) return;
 
+    // YouTube IFrame states: -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering
     final playing = ytState == 1 || ytState == 3;
     state = state.copyWith(
       position: Duration(milliseconds: positionMs.clamp(0, 86400000)),
@@ -311,30 +325,11 @@ class PlayerController extends Notifier<PlayerState> {
     return null;
   }
 
-  // ZYNK-GUARD: Método auxiliar para atualizar a notificação nativa.
-  void _updateNativeNotification(Track? track, bool isPlaying) {
-    if (!Platform.isAndroid) return;
-    const MethodChannel('zynk/playback').invokeMethod('updateMetadata', {
-      'title': track?.title ?? 'Zynk Music',
-      'artist': track?.artist ?? 'Reproduzindo',
-      'artworkUrl': track?.artworkUrl,
-      'isPlaying': isPlaying,
-    }).catchError((_) {});
-  }
-
   Future<void> playTrack(
     Track track, {
     List<Track>? contextQueue,
     bool recordPreviousHistory = true,
   }) async {
-    // ZYNK-GUARD: Atualiza a notificação com os dados da nova música.
-    _updateNativeNotification(track, true);
-    
-    debugPrint('[ZYNK] playTrack chamado: ${track.title}');
-    if (Platform.isAndroid) {
-      const MethodChannel('zynk/playback').invokeMethod('startService').catchError((_) {});
-    }
-
     final nextGen = state.playbackGeneration + 1;
 
     final prev = state.currentTrack;
@@ -357,6 +352,7 @@ class PlayerController extends Notifier<PlayerState> {
       }
     }
 
+    // 1. Local audio file -> play natively via media_kit (offline, no ads)
     final isLocalPlayable = track.source == MusicSource.local &&
         track.sourceUri.isNotEmpty &&
         File(track.sourceUri).existsSync();
@@ -381,62 +377,12 @@ class PlayerController extends Notifier<PlayerState> {
       return;
     }
 
+    // 2. Online track -> resolve verified embeddable YouTube candidates & play
     await _engine.pause();
     final directId = _extractDirectYouTubeId(track);
     final cachedCandidates = _resolvedCache[track.id];
 
-    if (kEnableStreamProxy) {
-      state = state.copyWith(
-        currentTrack: track,
-        playbackGeneration: nextGen,
-        position: Duration.zero,
-        duration: track.duration,
-        history: nextHistory,
-        upNextQueue: nextUpQueue,
-        isResolvingYouTube: true,
-        clearPlaybackNotice: true,
-        isSimulatedPreview: false,
-      );
-
-      final baseUrl = ref.read(backendUrlProvider);
-      final candidates = _resolvedCache[track.id] ??
-          (directId != null ? [directId] : await ref
-              .read(zynkBackendServiceProvider)
-              .resolveYouTubeCandidates(
-                baseUrl: baseUrl,
-                title: track.title,
-                artist: track.artist,
-                album: track.album,
-                durationMs: track.durationMs,
-              ));
-      
-      if (state.playbackGeneration != nextGen) return;
-
-      if (candidates.isNotEmpty) {
-        _resolvedCache[track.id] = candidates;
-        final token = await ref
-            .read(zynkBackendServiceProvider)
-            .issueStreamToken(baseUrl: baseUrl, videoId: candidates.first);
-        
-        if (state.playbackGeneration != nextGen) return;
-
-        if (token != null) {
-          final streamUrl = '$baseUrl/api/stream-audio/${candidates.first}?token=$token';
-          state = state.copyWith(
-            isResolvingYouTube: false,
-            isPlaying: true,
-            isSimulatedPreview: false,
-          );
-          await _engine.openStream(streamUrl, knownDuration: track.duration);
-          await _engine.setVolume(state.isMuted ? 0 : state.volume);
-          unawaited(_recordPlayEvent(track));
-          unawaited(_prefetchNextTrack());
-          return;
-        }
-      }
-      state = state.copyWith(isResolvingYouTube: false);
-    }
-
+    // Fast path (0ms wait!): direct YouTube track OR already prefetched/cached
     if (directId != null || (cachedCandidates != null && cachedCandidates.isNotEmpty)) {
       final allCandidates = <String>[
         ?directId,
@@ -501,6 +447,7 @@ class PlayerController extends Notifier<PlayerState> {
           durationMs: track.durationMs,
         );
 
+    // Abort if user switched tracks while this request was in flight
     if (state.playbackGeneration != nextGen) return;
 
     if (resolvedCandidates.isNotEmpty) {
@@ -533,18 +480,12 @@ class PlayerController extends Notifier<PlayerState> {
       return;
     }
 
+    // 3. All YouTube embeds restricted by record label or backend offline ->
+    // seamlessly play official studio MP3 preview via native media_kit!
     await _fallbackToOfficialStudioPreview(nextGen);
   }
 
   Future<void> _fallbackToOfficialStudioPreview(int expectedGen) async {
-    if (kEnableStreamProxy) {
-      state = state.copyWith(
-        isResolvingYouTube: false,
-        playbackNotice: 'Faixa indisponível no stream proxy.',
-        isPlaying: false,
-      );
-      return;
-    }
     final track = state.currentTrack;
     if (track == null || state.playbackGeneration != expectedGen) return;
 
@@ -625,11 +566,15 @@ class PlayerController extends Notifier<PlayerState> {
   }
 
   void playNext(Track track) {
-    state = state.copyWith(playNextQueue: [track, ...state.playNextQueue]);
+    state = state.copyWith(
+      playNextQueue: [track, ...state.playNextQueue],
+    );
   }
 
   void addToQueue(Track track) {
-    state = state.copyWith(upNextQueue: [...state.upNextQueue, track]);
+    state = state.copyWith(
+      upNextQueue: [...state.upNextQueue, track],
+    );
   }
 
   void removeFromPlayNext(int index) {
@@ -653,7 +598,10 @@ class PlayerController extends Notifier<PlayerState> {
   }
 
   void clearQueue() {
-    state = state.copyWith(playNextQueue: const [], upNextQueue: const []);
+    state = state.copyWith(
+      playNextQueue: const [],
+      upNextQueue: const [],
+    );
   }
 
   void toggleAutoplay() {
@@ -662,20 +610,16 @@ class PlayerController extends Notifier<PlayerState> {
 
   Future<void> togglePlayPause() async {
     if (state.currentTrack == null) return;
-    
-    final nextPlaying = !state.isPlaying;
-    
-    // Atualiza a notificação nativa
-    if (Platform.isAndroid) {
-      const MethodChannel('zynk/playback').invokeMethod('updatePlaybackState', {'isPlaying': nextPlaying}).catchError((_) {});
-    }
-
     if (state.isUsingYouTubeEmbed) {
       if (state.isPlaying) {
-        _ytCommands.add(const YouTubeEmbedCommand(type: YouTubeCommandType.pause));
+        _ytCommands.add(
+          const YouTubeEmbedCommand(type: YouTubeCommandType.pause),
+        );
         state = state.copyWith(isPlaying: false);
       } else {
-        _ytCommands.add(const YouTubeEmbedCommand(type: YouTubeCommandType.play));
+        _ytCommands.add(
+          const YouTubeEmbedCommand(type: YouTubeCommandType.play),
+        );
         state = state.copyWith(isPlaying: true);
       }
       return;
@@ -725,17 +669,27 @@ class PlayerController extends Notifier<PlayerState> {
         if (state.currentTrack != null) state.currentTrack!,
       ];
       state = state.copyWith(history: const []);
-      await playTrack(restartList.first, contextQueue: restartList, recordPreviousHistory: false);
+      await playTrack(
+        restartList.first,
+        contextQueue: restartList,
+        recordPreviousHistory: false,
+      );
       return;
     }
 
+    // Continuous Auto-Play Radio when queue finishes!
     if (state.autoplayEnabled && state.currentTrack != null && !_isFetchingRadio) {
       _isFetchingRadio = true;
       try {
         final current = state.currentTrack!;
-        final exclude = <String>[current.id, ...state.history.map((t) => t.id)];
+        final exclude = <String>[
+          current.id,
+          ...state.history.map((t) => t.id),
+        ];
         final baseUrl = ref.read(backendUrlProvider);
-        final radioTracks = await ref.read(zynkBackendServiceProvider).fetchRadioTracks(
+        final radioTracks = await ref
+            .read(zynkBackendServiceProvider)
+            .fetchRadioTracks(
               baseUrl: baseUrl,
               artist: current.artist,
               title: current.title,
@@ -764,7 +718,9 @@ class PlayerController extends Notifier<PlayerState> {
     final current = state.currentTrack;
     state = state.copyWith(
       history: newHistory,
-      upNextQueue: current != null ? [current, ...state.upNextQueue] : state.upNextQueue,
+      upNextQueue: current != null
+          ? [current, ...state.upNextQueue]
+          : state.upNextQueue,
     );
     await playTrack(prevTrack, recordPreviousHistory: false);
   }
@@ -787,7 +743,9 @@ class PlayerController extends Notifier<PlayerState> {
   void toggleShuffle() {
     final nextShuffle = !state.shuffle;
     final reordered = [...state.upNextQueue];
-    if (nextShuffle) reordered.shuffle(_random);
+    if (nextShuffle) {
+      reordered.shuffle(_random);
+    }
     state = state.copyWith(shuffle: nextShuffle, upNextQueue: reordered);
   }
 

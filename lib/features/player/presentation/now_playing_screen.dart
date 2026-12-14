@@ -1,11 +1,15 @@
+import 'dart:io' show Platform;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/zynk_theme.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/widgets/pocket_mode_overlay.dart';
 import '../../../core/widgets/source_badge.dart';
 import '../../../core/widgets/track_action_menu.dart';
 import '../../../core/widgets/track_artwork.dart';
+import '../../../services/platform/android_playback_bridge.dart';
 import '../../library/controller/library_controller.dart';
 import '../controller/player_controller.dart';
 import 'lyrics_view.dart';
@@ -95,6 +99,24 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen>
                       ],
                     ),
                     const Spacer(),
+                    if (Platform.isAndroid)
+                      IconButton(
+                        tooltip: 'Picture-in-Picture',
+                        onPressed: () {
+                          Navigator.pop(context);
+                          AndroidPlaybackBridge.enterPip();
+                        },
+                        icon: const Icon(Icons.picture_in_picture_alt_rounded),
+                      ),
+                    if (!isWide)
+                      IconButton(
+                        tooltip: 'Modo Bolso (Tela Preta OLED)',
+                        onPressed: () {
+                          Navigator.pop(context);
+                          ref.read(pocketModeProvider.notifier).enable();
+                        },
+                        icon: const Icon(Icons.bedtime_outlined),
+                      ),
                     IconButton(
                       tooltip: 'Opções da faixa',
                       onPressed: () => showTrackActionSheet(context, ref, track),

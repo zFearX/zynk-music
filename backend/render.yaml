@@ -3,9 +3,7 @@ services:
     name: zynk-music-backend
     runtime: node
     rootDir: backend
-    # ZYNK-GUARD: NÃO REMOVER. yt-dlp é exigido pela Rota B (stream proxy).
-    # ZYNK-LOCK: se remover, /api/stream-audio retorna 502.
-    buildCommand: "curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux -o yt-dlp && chmod +x yt-dlp"
+    buildCommand: ""
     startCommand: node server.mjs
     plan: free
     healthCheckPath: /health
@@ -16,22 +14,16 @@ services:
         sync: false
       - key: GOOGLE_CLIENT_SECRET
         sync: false
-      - key: SPOTIFY_CLIENT_ID
-        sync: false
-      - key: SPOTIFY_CLIENT_SECRET
-        sync: false
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_ANON_KEY
         sync: false
       - key: PUBLIC_BASE_URL
         sync: false
-      - key: ENABLE_STREAM_PROXY
-        value: "true"
       - key: APP_LATEST_VERSION
-        value: "1.1.1"
+        value: "1.0.0"
       - key: APP_LATEST_BUILD
-        value: "5"
+        value: "1"
       - key: APP_WINDOWS_URL
         sync: false
       - key: APP_ANDROID_URL
