@@ -6,6 +6,7 @@ import '../features/auth/controller/auth_controller.dart';
 import '../features/auth/presentation/login_screen.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/library/presentation/library_screen.dart';
+import '../features/profile/presentation/profile_screen.dart';
 import '../features/recap/presentation/recap_screen.dart';
 import '../features/search/presentation/search_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
@@ -79,6 +80,20 @@ final routerProvider = Provider<GoRouter>((ref) {
             pageBuilder: (context, state) => NoTransitionPage(
               child: ArtistProfileScreen(
                 artistName: state.uri.queryParameters['name'],
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/profile',
+            pageBuilder: (context, state) => const NoTransitionPage(
+              child: ProfileScreen(),
+            ),
+          ),
+          GoRoute(
+            path: '/user/:id',
+            pageBuilder: (context, state) => NoTransitionPage(
+              child: ProfileScreen(
+                userId: state.pathParameters['id'],
               ),
             ),
           ),

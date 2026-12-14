@@ -1,5 +1,55 @@
 import 'package:material_ui/material_ui.dart';
 
+enum ZynkAnimatedEffect {
+  none,
+  aurora,
+  cyberpulse,
+  nebula,
+  solarFlare,
+  deepOcean,
+  matrixPulse,
+}
+
+enum ZynkLayoutStyle {
+  classic(
+    id: 'classic',
+    name: 'Clássico',
+    subtitle: 'Barra lateral completa com suas playlists sempre à mão',
+  ),
+  compact(
+    id: 'compact',
+    name: 'Compacto',
+    subtitle: 'Barra lateral fina só com ícones e mais espaço pras capas',
+  ),
+  floating(
+    id: 'floating',
+    name: 'Flutuante (Glass)',
+    subtitle: 'Dock arredondado flutuante estilo moderno no PC e celular',
+  ),
+  minimal(
+    id: 'minimal',
+    name: 'Minimalista (Topo)',
+    subtitle: 'Navegação limpa no topo, 100% da largura livre pro conteúdo',
+  );
+
+  const ZynkLayoutStyle({
+    required this.id,
+    required this.name,
+    required this.subtitle,
+  });
+
+  final String id;
+  final String name;
+  final String subtitle;
+
+  static ZynkLayoutStyle byId(String? id) {
+    return ZynkLayoutStyle.values.firstWhere(
+      (s) => s.id == id,
+      orElse: () => ZynkLayoutStyle.classic,
+    );
+  }
+}
+
 class ZynkThemePreset {
   const ZynkThemePreset({
     required this.id,
@@ -14,6 +64,8 @@ class ZynkThemePreset {
     required this.textPrimary,
     required this.textSecondary,
     required this.border,
+    this.tertiaryAccent,
+    this.animatedEffect = ZynkAnimatedEffect.none,
   });
 
   final String id;
@@ -25,9 +77,13 @@ class ZynkThemePreset {
   final Color surfaceElevated;
   final Color defaultAccent;
   final Color secondaryAccent;
+  final Color? tertiaryAccent;
   final Color textPrimary;
   final Color textSecondary;
   final Color border;
+  final ZynkAnimatedEffect animatedEffect;
+
+  bool get isAnimated => animatedEffect != ZynkAnimatedEffect.none;
 }
 
 class ZynkThemePresets {
@@ -181,7 +237,119 @@ class ZynkThemePresets {
     border: Color(0xFFDCE3F0),
   );
 
-  static const List<ZynkThemePreset> all = [
+  // --- Animated Ultra-Light GPU Themes ---
+  static const auroraBorealis = ZynkThemePreset(
+    id: 'aurora_borealis',
+    name: 'Aurora Borealis',
+    subtitle: 'Ondas suaves de esmeralda, ciano e violeta',
+    brightness: Brightness.dark,
+    background: Color(0xFF060B12),
+    surface: Color(0xFF0C1521),
+    surfaceElevated: Color(0xFF132234),
+    defaultAccent: Color(0xFF34D399),
+    secondaryAccent: Color(0xFF22D3EE),
+    tertiaryAccent: Color(0xFF8B5CF6),
+    textPrimary: Color(0xFFF0FDFA),
+    textSecondary: Color(0xFF8FAFC2),
+    border: Color(0xFF1B2E42),
+    animatedEffect: ZynkAnimatedEffect.aurora,
+  );
+
+  static const cyberpulse = ZynkThemePreset(
+    id: 'cyberpulse',
+    name: 'Cyberpulse Neon',
+    subtitle: 'Pulso luminoso magenta e ciano futurista',
+    brightness: Brightness.dark,
+    background: Color(0xFF090612),
+    surface: Color(0xFF130D24),
+    surfaceElevated: Color(0xFF1E1438),
+    defaultAccent: Color(0xFFFF2E93),
+    secondaryAccent: Color(0xFF00F0FF),
+    tertiaryAccent: Color(0xFF9333EA),
+    textPrimary: Color(0xFFFDF4FF),
+    textSecondary: Color(0xFFA99BC7),
+    border: Color(0xFF2E1E4F),
+    animatedEffect: ZynkAnimatedEffect.cyberpulse,
+  );
+
+  static const nebulaDrift = ZynkThemePreset(
+    id: 'nebula_drift',
+    name: 'Nebula Drift',
+    subtitle: 'Nebulosa espacial índigo, roxo e dourado',
+    brightness: Brightness.dark,
+    background: Color(0xFF070611),
+    surface: Color(0xFF110F24),
+    surfaceElevated: Color(0xFF1B1838),
+    defaultAccent: Color(0xFFC084FC),
+    secondaryAccent: Color(0xFF6366F1),
+    tertiaryAccent: Color(0xFFF59E0B),
+    textPrimary: Color(0xFFF5F3FF),
+    textSecondary: Color(0xFF9E9AC4),
+    border: Color(0xFF28234C),
+    animatedEffect: ZynkAnimatedEffect.nebula,
+  );
+
+  static const solarFlare = ZynkThemePreset(
+    id: 'solar_flare',
+    name: 'Solar Flare',
+    subtitle: 'Brilho quente de pôr do sol âmbar e coral',
+    brightness: Brightness.dark,
+    background: Color(0xFF100807),
+    surface: Color(0xFF1B0F0D),
+    surfaceElevated: Color(0xFF291714),
+    defaultAccent: Color(0xFFFF7A18),
+    secondaryAccent: Color(0xFFFF3D77),
+    tertiaryAccent: Color(0xFFFACC15),
+    textPrimary: Color(0xFFFFF7ED),
+    textSecondary: Color(0xFFC2A092),
+    border: Color(0xFF3A211C),
+    animatedEffect: ZynkAnimatedEffect.solarFlare,
+  );
+
+  static const deepOcean = ZynkThemePreset(
+    id: 'deep_ocean',
+    name: 'Deep Ocean',
+    subtitle: 'Reflexos suaves de azul abissal e água-marinha',
+    brightness: Brightness.dark,
+    background: Color(0xFF050C14),
+    surface: Color(0xFF0A1726),
+    surfaceElevated: Color(0xFF11243B),
+    defaultAccent: Color(0xFF38BDF8),
+    secondaryAccent: Color(0xFF2DD4BF),
+    tertiaryAccent: Color(0xFF3B82F6),
+    textPrimary: Color(0xFFF0F9FF),
+    textSecondary: Color(0xFF8AA8C2),
+    border: Color(0xFF18314C),
+    animatedEffect: ZynkAnimatedEffect.deepOcean,
+  );
+
+  static const matrixPulse = ZynkThemePreset(
+    id: 'matrix_pulse',
+    name: 'Matrix Pulse',
+    subtitle: 'Preto digital com varredura esmeralda sutil',
+    brightness: Brightness.dark,
+    background: Color(0xFF040A06),
+    surface: Color(0xFF0A140D),
+    surfaceElevated: Color(0xFF122217),
+    defaultAccent: Color(0xFF00FF87),
+    secondaryAccent: Color(0xFF10B981),
+    tertiaryAccent: Color(0xFF22D3EE),
+    textPrimary: Color(0xFFECFDF5),
+    textSecondary: Color(0xFF86B098),
+    border: Color(0xFF193222),
+    animatedEffect: ZynkAnimatedEffect.matrixPulse,
+  );
+
+  static const List<ZynkThemePreset> animated = [
+    auroraBorealis,
+    cyberpulse,
+    nebulaDrift,
+    solarFlare,
+    deepOcean,
+    matrixPulse,
+  ];
+
+  static const List<ZynkThemePreset> classic = [
     obsidian,
     emerald,
     crimson,
@@ -192,6 +360,11 @@ class ZynkThemePresets {
     nord,
     amoled,
     light,
+  ];
+
+  static const List<ZynkThemePreset> all = [
+    ...classic,
+    ...animated,
   ];
 
   static const List<Color> customAccentSwatches = [

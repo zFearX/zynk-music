@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CACHE_FILE = path.join(__dirname, 'cache.json');
+const SOCIAL_FILE = path.join(__dirname, 'social.json');
 const BACKUPS_FILE = path.join(__dirname, 'backups.json');
 
 function loadEnv() {
@@ -36,8 +37,8 @@ const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
 const GOOGLE_CLIENT_SECRET = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
 const SUPABASE_ANON_KEY = (process.env.SUPABASE_ANON_KEY || '').trim();
-const APP_LATEST_VERSION = (process.env.APP_LATEST_VERSION || '1.1.1').trim();
-const APP_LATEST_BUILD = Number(process.env.APP_LATEST_BUILD || 5);
+const APP_LATEST_VERSION = (process.env.APP_LATEST_VERSION || '1.2.0').trim();
+const APP_LATEST_BUILD = Number(process.env.APP_LATEST_BUILD || 6);
 const APP_WINDOWS_URL = (process.env.APP_WINDOWS_URL || '').trim();
 const APP_ANDROID_URL = (process.env.APP_ANDROID_URL || '').trim();
 const APP_RELEASE_NOTES = (process.env.APP_RELEASE_NOTES || 'Zynk Music pronto para ouvir com amigos!').trim();
@@ -97,6 +98,70 @@ function scheduleSaveDiskCache() {
 }
 
 loadDiskCache();
+
+// --- SOCIAL PROFILES & FOLLOW GRAPH (FRIENDS CAN FOLLOW EACH OTHER) ---
+const socialUsers = new Map(); // userId -> { id, displayName, photoUrl, publicPlaylists, topArtists, updatedAt }
+const socialFollowing = new Map(); // userId -> Set<targetUserId>
+
+function loadSocialStore() {
+  try {
+    if (!fs.existsSync(SOCIAL_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(SOCIAL_FILE, 'utf8'));
+    if (raw && typeof raw.users === 'object') {
+      for (const [id, u] of Object.entries(raw.users)) {
+        if (u && u.id) socialUsers.set(id, u);
+      }
+    }
+    if (raw && typeof raw.following === 'object') {
+      for (const [id, list] of Object.entries(raw.following)) {
+        if (Array.isArray(list)) socialFollowing.set(id, new Set(list));
+      }
+    }
+  } catch (_) {}
+}
+
+let socialSaveTimer = null;
+function scheduleSaveSocialStore() {
+  if (socialSaveTimer) return;
+  socialSaveTimer = setTimeout(() => {
+    socialSaveTimer = null;
+    try {
+      const obj = {
+        users: Object.fromEntries(socialUsers.entries()),
+        following: Object.fromEntries(
+          [...socialFollowing.entries()].map(([k, set]) => [k, [...set]]),
+        ),
+      };
+      fs.writeFileSync(SOCIAL_FILE, JSON.stringify(obj), 'utf8');
+    } catch (_) {}
+  }, 1200);
+}
+
+function getFollowersOf(targetId) {
+  const ids = [];
+  for (const [uid, set] of socialFollowing.entries()) {
+    if (set.has(targetId)) ids.push(uid);
+  }
+  return ids;
+}
+
+function serializeSocialSummary(u, viewerId = '') {
+  const viewerSet = viewerId ? socialFollowing.get(viewerId) : null;
+  const followers = getFollowersOf(u.id);
+  const following = socialFollowing.get(u.id);
+  return {
+    id: u.id,
+    displayName: u.displayName || 'Ouvinte',
+    photoUrl: u.photoUrl || null,
+    playlistsCount: Array.isArray(u.publicPlaylists) ? u.publicPlaylists.length : 0,
+    followersCount: followers.length,
+    followingCount: following ? following.size : 0,
+    isFollowing: viewerSet ? viewerSet.has(u.id) : false,
+    updatedAt: u.updatedAt || null,
+  };
+}
+
+loadSocialStore();
 
 function decodeHtmlEntities(str = '') {
   return str
@@ -2334,6 +2399,125 @@ const server = http.createServer(async (req, res) => {
         playlists: row.playlists_json || [],
         playEvents: row.play_events_json || [],
         updatedAt: row.updated_at || null,
+      });
+      return;
+    }
+
+    // --- SOCIAL PROFILES, FOLLOWERS & FRIEND DISCOVERY ---
+    if (url.pathname === '/api/social/register' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const id = String(body.id || '').trim();
+      if (!id) {
+        sendJson(res, 400, { error: 'id obrigatório.' });
+        return;
+      }
+      const existing = socialUsers.get(id) || { id };
+      const displayName =
+        String(body.displayName || existing.displayName || 'Ouvinte').trim() ||
+        'Ouvinte';
+      const photoUrl =
+        body.photoUrl !== undefined
+          ? (body.photoUrl ? String(body.photoUrl).trim() : null)
+          : (existing.photoUrl || null);
+      const publicPlaylists = Array.isArray(body.publicPlaylists)
+        ? body.publicPlaylists.slice(0, 30)
+        : (existing.publicPlaylists || []);
+      const topArtists = Array.isArray(body.topArtists)
+        ? body.topArtists.slice(0, 12)
+        : (existing.topArtists || []);
+
+      const record = {
+        id,
+        displayName,
+        photoUrl,
+        publicPlaylists,
+        topArtists,
+        updatedAt: new Date().toISOString(),
+      };
+      socialUsers.set(id, record);
+      scheduleSaveSocialStore();
+      sendJson(res, 200, { ok: true, profile: serializeSocialSummary(record, id) });
+      return;
+    }
+
+    if (url.pathname === '/api/social/search' && req.method === 'GET') {
+      const q = normalizeText(url.searchParams.get('q') || '');
+      const viewerId = (url.searchParams.get('viewerId') || '').trim();
+      const all = [...socialUsers.values()].filter((u) => u.id !== viewerId);
+      const matched = q
+        ? all.filter((u) => normalizeText(u.displayName || '').includes(q))
+        : all;
+      matched.sort((a, b) =>
+        String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')),
+      );
+      sendJson(res, 200, {
+        users: matched.slice(0, 30).map((u) => serializeSocialSummary(u, viewerId)),
+      });
+      return;
+    }
+
+    if (url.pathname.startsWith('/api/social/profile/') && req.method === 'GET') {
+      const targetId = decodeURIComponent(
+        url.pathname.replace('/api/social/profile/', '').trim(),
+      );
+      const viewerId = (url.searchParams.get('viewerId') || '').trim();
+      const target = socialUsers.get(targetId) || {
+        id: targetId,
+        displayName: 'Ouvinte Zynk',
+        photoUrl: null,
+        publicPlaylists: [],
+        topArtists: [],
+      };
+      const followerIds = getFollowersOf(targetId);
+      const followingIds = [...(socialFollowing.get(targetId) || new Set())];
+
+      const followers = followerIds
+        .map((fid) => socialUsers.get(fid))
+        .filter(Boolean)
+        .map((u) => serializeSocialSummary(u, viewerId));
+      const following = followingIds
+        .map((fid) => socialUsers.get(fid))
+        .filter(Boolean)
+        .map((u) => serializeSocialSummary(u, viewerId));
+
+      sendJson(res, 200, {
+        ...serializeSocialSummary(target, viewerId),
+        publicPlaylists: target.publicPlaylists || [],
+        topArtists: target.topArtists || [],
+        followers,
+        following,
+      });
+      return;
+    }
+
+    if (url.pathname === '/api/social/follow' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const followerId = String(body.followerId || '').trim();
+      const targetId = String(body.targetId || '').trim();
+      if (!followerId || !targetId || followerId === targetId) {
+        sendJson(res, 400, { error: 'IDs inválidos para seguir.' });
+        return;
+      }
+      if (!socialFollowing.has(followerId)) {
+        socialFollowing.set(followerId, new Set());
+      }
+      const set = socialFollowing.get(followerId);
+      const shouldFollow =
+        body.follow !== undefined ? Boolean(body.follow) : !set.has(targetId);
+      if (shouldFollow) {
+        set.add(targetId);
+      } else {
+        set.delete(targetId);
+      }
+      scheduleSaveSocialStore();
+
+      const target = socialUsers.get(targetId) || { id: targetId };
+      sendJson(res, 200, {
+        ok: true,
+        isFollowing: set.has(targetId),
+        followersCount: getFollowersOf(targetId).length,
+        followingCount: (socialFollowing.get(targetId) || new Set()).size,
+        target: serializeSocialSummary(target, followerId),
       });
       return;
     }

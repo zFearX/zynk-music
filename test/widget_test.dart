@@ -6,10 +6,16 @@ import 'package:zynk_music/core/utils/formatters.dart';
 import 'package:zynk_music/features/recap/controller/recap_controller.dart';
 
 void main() {
-  test('ZynkThemePresets contains 10 distinct presets including default obsidian', () {
-    expect(ZynkThemePresets.all.length, 10);
+  test('ZynkThemePresets contains 16 distinct presets (10 classic + 6 animated) and 4 layouts', () {
+    expect(ZynkThemePresets.classic.length, 10);
+    expect(ZynkThemePresets.animated.length, 6);
+    expect(ZynkThemePresets.all.length, 16);
     expect(ZynkThemePresets.byId('obsidian').name, 'Zynk Obsidian');
+    expect(ZynkThemePresets.byId('aurora_borealis').isAnimated, true);
     expect(ZynkThemePresets.byId('unknown').id, 'obsidian');
+    expect(ZynkLayoutStyle.values.length, 4);
+    expect(ZynkLayoutStyle.byId('floating'), ZynkLayoutStyle.floating);
+    expect(ZynkLayoutStyle.byId('unknown'), ZynkLayoutStyle.classic);
   });
 
   test('formatDuration formats mm:ss and hh:mm:ss cleanly', () {

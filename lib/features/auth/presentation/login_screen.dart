@@ -1,7 +1,9 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/zynk_theme.dart';
+import '../../../core/widgets/animated_theme_background.dart';
 import '../../../core/widgets/zynk_logo.dart';
 import '../controller/auth_controller.dart';
 
@@ -31,6 +33,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     return Scaffold(
       body: Stack(
         children: [
+          const AnimatedThemeBackground(),
           Positioned(
             top: -120,
             left: -80,
@@ -152,8 +155,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (authState.isWaitingGoogleBrowser)
-            ..._buildWaitingGoogleBrowser(context, themeState)
+          if (authState.isSyncingLibrary)
+            ..._buildSyncingLibrary(context, themeState)
+          else if (authState.isWaitingGoogleBrowser)
+            ..._buildWaitingGoogleBrowser(context, themeState, authState)
           else
             ..._buildMainOptions(context, themeState, authState),
           if (authState.errorMessage != null) ...[
@@ -181,9 +186,56 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     );
   }
 
+  List<Widget> _buildSyncingLibrary(
+    BuildContext context,
+    ZynkThemeState themeState,
+  ) {
+    return [
+      const SizedBox(height: 12),
+      Center(
+        child: Container(
+          width: 68,
+          height: 68,
+          decoration: BoxDecoration(
+            color: themeState.accent.withValues(alpha: 0.16),
+            shape: BoxShape.circle,
+          ),
+          child: Center(
+            child: SizedBox(
+              width: 30,
+              height: 30,
+              child: CircularProgressIndicator(
+                strokeWidth: 3,
+                color: themeState.accent,
+              ),
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(height: 20),
+      Text(
+        'Sincronizando sua biblioteca...',
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.headlineSmall,
+      ),
+      const SizedBox(height: 8),
+      Text(
+        'Trazendo suas músicas curtidas, playlists e Recap da nuvem para este dispositivo.',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 13.5,
+          height: 1.45,
+          color: themeState.preset.textSecondary,
+        ),
+      ),
+      const SizedBox(height: 12),
+    ];
+  }
+
   List<Widget> _buildWaitingGoogleBrowser(
     BuildContext context,
     ZynkThemeState themeState,
+    AuthState authState,
   ) {
     return [
       const SizedBox(height: 8),
@@ -215,7 +267,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       ),
       const SizedBox(height: 8),
       Text(
-        'Escolha sua conta Google na aba que abrimos. Assim que você confirmar, o Zynk Music entrará automaticamente.',
+        'Escolha sua conta Google na aba que abrimos. Assim que confirmar, o Zynk Music entra e sincroniza suas playlists automaticamente.',
         textAlign: TextAlign.center,
         style: TextStyle(
           fontSize: 13.5,
@@ -223,7 +275,33 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           color: themeState.preset.textSecondary,
         ),
       ),
-      const SizedBox(height: 22),
+      const SizedBox(height: 18),
+      if (authState.googleAuthUrl != null) ...[
+        FilledButton.tonalIcon(
+          onPressed: () =>
+              ref.read(authControllerProvider.notifier).reopenGoogleBrowser(),
+          icon: const Icon(Icons.open_in_new_rounded, size: 17),
+          label: const Text('Reabrir página do Google'),
+        ),
+        const SizedBox(height: 8),
+        TextButton.icon(
+          onPressed: () async {
+            await Clipboard.setData(
+              ClipboardData(text: authState.googleAuthUrl!),
+            );
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Link de login copiado! Cole no seu navegador.'),
+                ),
+              );
+            }
+          },
+          icon: const Icon(Icons.copy_rounded, size: 16),
+          label: const Text('Copiar link de login'),
+        ),
+        const SizedBox(height: 4),
+      ],
       OutlinedButton.icon(
         onPressed: () =>
             ref.read(authControllerProvider.notifier).cancelGoogleSignIn(),
@@ -245,12 +323,39 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       ),
       const SizedBox(height: 6),
       Text(
-        'Entre com seu Gmail para sincronizar playlists, curtidas e ouvir com amigos no Zynk Jam.',
+        'Entre com seu Gmail para sincronizar playlists e curtidas automaticamente entre PC e celular.',
         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
               color: themeState.preset.textSecondary,
             ),
       ),
-      const SizedBox(height: 24),
+      const SizedBox(height: 14),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: BoxDecoration(
+          color: themeState.accent.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: themeState.accent.withValues(alpha: 0.32),
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.cloud_done_rounded, size: 17, color: themeState.accent),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Auto-sync PC ↔ Celular + Zynk Jam com amigos',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: themeState.preset.textPrimary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 18),
       FilledButton.icon(
         onPressed: authState.isLoading
             ? null

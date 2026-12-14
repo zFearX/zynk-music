@@ -10,27 +10,39 @@ class ZynkThemeState {
     required this.preset,
     this.customAccent,
     this.dynamicPlayerColor = true,
+    this.layoutStyle = ZynkLayoutStyle.classic,
+    this.enableThemeAnimations = true,
   });
 
   final ZynkThemePreset preset;
   final Color? customAccent;
   final bool dynamicPlayerColor;
+  final ZynkLayoutStyle layoutStyle;
+  final bool enableThemeAnimations;
 
   Color get accent => customAccent ?? preset.defaultAccent;
   Color get secondaryAccent =>
       customAccent != null ? accent.withValues(alpha: 0.72) : preset.secondaryAccent;
+
+  bool get shouldAnimateBackground =>
+      enableThemeAnimations && preset.isAnimated;
 
   ZynkThemeState copyWith({
     ZynkThemePreset? preset,
     Color? customAccent,
     bool clearCustomAccent = false,
     bool? dynamicPlayerColor,
+    ZynkLayoutStyle? layoutStyle,
+    bool? enableThemeAnimations,
   }) {
     return ZynkThemeState(
       preset: preset ?? this.preset,
       customAccent:
           clearCustomAccent ? null : (customAccent ?? this.customAccent),
       dynamicPlayerColor: dynamicPlayerColor ?? this.dynamicPlayerColor,
+      layoutStyle: layoutStyle ?? this.layoutStyle,
+      enableThemeAnimations:
+          enableThemeAnimations ?? this.enableThemeAnimations,
     );
   }
 
@@ -181,6 +193,8 @@ class ZynkThemeNotifier extends Notifier<ZynkThemeState> {
   static const _kPresetKey = 'zynk_theme_preset_id';
   static const _kAccentKey = 'zynk_theme_custom_accent';
   static const _kDynamicKey = 'zynk_theme_dynamic_player';
+  static const _kLayoutKey = 'zynk_layout_style_v1';
+  static const _kAnimKey = 'zynk_theme_animations_v1';
 
   @override
   ZynkThemeState build() {
@@ -193,10 +207,14 @@ class ZynkThemeNotifier extends Notifier<ZynkThemeState> {
     final presetId = prefs.getString(_kPresetKey) ?? ZynkThemePresets.obsidian.id;
     final accentVal = prefs.getInt(_kAccentKey);
     final dynamicColor = prefs.getBool(_kDynamicKey) ?? true;
+    final layoutId = prefs.getString(_kLayoutKey);
+    final animEnabled = prefs.getBool(_kAnimKey) ?? true;
     state = ZynkThemeState(
       preset: ZynkThemePresets.byId(presetId),
       customAccent: accentVal != null ? Color(accentVal) : null,
       dynamicPlayerColor: dynamicColor,
+      layoutStyle: ZynkLayoutStyle.byId(layoutId),
+      enableThemeAnimations: animEnabled,
     );
   }
 
@@ -224,6 +242,18 @@ class ZynkThemeNotifier extends Notifier<ZynkThemeState> {
     state = state.copyWith(dynamicPlayerColor: enabled);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kDynamicKey, enabled);
+  }
+
+  Future<void> setLayoutStyle(ZynkLayoutStyle style) async {
+    state = state.copyWith(layoutStyle: style);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kLayoutKey, style.id);
+  }
+
+  Future<void> setThemeAnimations(bool enabled) async {
+    state = state.copyWith(enableThemeAnimations: enabled);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kAnimKey, enabled);
   }
 }
 

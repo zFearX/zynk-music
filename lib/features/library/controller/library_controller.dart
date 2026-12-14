@@ -9,6 +9,8 @@ import '../../../core/models/track.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../services/sources/music_source_service.dart';
 import '../../../services/sources/zynk_backend_service.dart';
+import '../../../services/sync/cloud_sync_service.dart';
+import '../../auth/controller/auth_controller.dart';
 
 class LibraryState {
   const LibraryState({
@@ -101,6 +103,11 @@ class LibraryController extends Notifier<LibraryState> {
 
   ZynkDatabase get _db => ZynkDatabase.instance;
 
+  void _scheduleCloudSync() {
+    final user = ref.read(authControllerProvider).user;
+    ref.read(cloudSyncProvider.notifier).scheduleAutoUpload(user);
+  }
+
   Future<void> _load() async {
     final tracks = await _db.getAllTracks();
     final playlists = await _db.getAllPlaylists();
@@ -128,6 +135,7 @@ class LibraryController extends Notifier<LibraryState> {
     final nextList = [...state.tracks]..[idx] = updated;
     state = state.copyWith(tracks: nextList);
     await _db.setTrackLiked(trackId, updated.isLiked);
+    _scheduleCloudSync();
   }
 
   Future<void> saveTrackToLibrary(Track track) async {
@@ -136,6 +144,7 @@ class LibraryController extends Notifier<LibraryState> {
       state = state.copyWith(tracks: [track, ...state.tracks]);
     }
     await _db.upsertTrack(track);
+    _scheduleCloudSync();
   }
 
   Future<int> importLocalFiles() async {
@@ -171,6 +180,7 @@ class LibraryController extends Notifier<LibraryState> {
     );
     await _db.savePlaylist(playlist);
     state = state.copyWith(playlists: [playlist, ...state.playlists]);
+    _scheduleCloudSync();
     return playlist;
   }
 
@@ -201,6 +211,7 @@ class LibraryController extends Notifier<LibraryState> {
     final list = [...state.playlists]..[idx] = updated;
     state = state.copyWith(playlists: list);
     await _db.savePlaylist(updated);
+    _scheduleCloudSync();
   }
 
   Future<void> renamePlaylist(
@@ -214,6 +225,7 @@ class LibraryController extends Notifier<LibraryState> {
     final list = state.playlists.where((p) => p.id != playlistId).toList();
     state = state.copyWith(playlists: list);
     await _db.deletePlaylist(playlistId);
+    _scheduleCloudSync();
   }
 
   Future<bool> addTrackToPlaylist(String playlistId, Track track) async {
@@ -229,6 +241,7 @@ class LibraryController extends Notifier<LibraryState> {
     final list = [...state.playlists]..[idx] = updated;
     state = state.copyWith(playlists: list);
     await _db.savePlaylist(updated);
+    _scheduleCloudSync();
     return true;
   }
 
@@ -242,6 +255,7 @@ class LibraryController extends Notifier<LibraryState> {
     final list = [...state.playlists]..[idx] = updated;
     state = state.copyWith(playlists: list);
     await _db.savePlaylist(updated);
+    _scheduleCloudSync();
   }
 
   Future<void> reorderPlaylistTracks(
@@ -261,6 +275,7 @@ class LibraryController extends Notifier<LibraryState> {
     final list = [...state.playlists]..[idx] = updated;
     state = state.copyWith(playlists: list);
     await _db.savePlaylist(updated);
+    _scheduleCloudSync();
   }
 
   Future<PlaylistModel> importPlaylistFromUrl(String url) async {
@@ -295,6 +310,7 @@ class LibraryController extends Notifier<LibraryState> {
     );
     await _db.savePlaylist(playlist);
     await _load();
+    _scheduleCloudSync();
     return playlist;
   }
 
@@ -326,6 +342,7 @@ class LibraryController extends Notifier<LibraryState> {
     );
     await _db.savePlaylist(playlist);
     await _load();
+    _scheduleCloudSync();
     return playlist;
   }
 

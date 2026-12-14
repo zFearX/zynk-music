@@ -1,6 +1,6 @@
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 
 import '../../../app/theme/theme_presets.dart';
 import '../../../app/theme/zynk_theme.dart';
@@ -8,11 +8,7 @@ import '../../../core/widgets/update_dialog.dart';
 import '../../../core/widgets/user_avatar.dart';
 import '../../../core/widgets/zynk_logo.dart';
 import '../../../services/sources/zynk_backend_service.dart';
-import '../../../services/sync/cloud_sync_service.dart';
 import '../../auth/controller/auth_controller.dart';
-import '../../auth/presentation/edit_profile_dialog.dart';
-import '../../library/controller/library_controller.dart';
-import '../../recap/controller/recap_controller.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -22,7 +18,6 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
-  bool _isCloudSyncing = false;
   bool _isCheckingUpdate = false;
 
   @override
@@ -30,7 +25,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final themeState = ref.watch(zynkThemeProvider);
     final themeNotifier = ref.read(zynkThemeProvider.notifier);
     final auth = ref.watch(authControllerProvider);
-    final cloudSync = ref.watch(cloudSyncProvider);
     final versionAsync = ref.watch(appVersionProvider);
     final user = auth.user;
 
@@ -38,427 +32,147 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 120),
       children: [
         Text(
-          'Temas & Ajustes',
+          'Temas & Layout',
           style: Theme.of(context).textTheme.headlineMedium,
         ),
         const SizedBox(height: 6),
         Text(
-          'Personalize o visual do Zynk Music e gerencie sua conta.',
+          'Personalize o visual, os temas animados e o estilo de layout do Zynk Music.',
           style: TextStyle(color: themeState.preset.textSecondary),
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 20),
 
-        // 1. Account & Cloud Sync (Clean, zero URLs or keys!)
-        Text('Sua Conta', style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 12),
+        // Quick jump to dedicated Profile & Social screen
         Card(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    InkWell(
-                      customBorder: const CircleBorder(),
-                      onTap: () => showEditProfileDialog(context, ref),
-                      child: ZynkUserAvatar(
-                        photoUrl: user?.photoUrl,
-                        initials: user?.initials ?? 'ZM',
-                        accent: themeState.accent,
-                        radius: 26,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            user?.displayName ?? 'Convidado',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 16.5,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            user?.subtitle ?? '',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: themeState.preset.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        FilledButton.tonalIcon(
-                          onPressed: () => showEditProfileDialog(context, ref),
-                          icon: const Icon(Icons.edit_rounded, size: 17),
-                          label: const Text('Editar perfil'),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: () => ref
-                              .read(authControllerProvider.notifier)
-                              .signOut(),
-                          icon: const Icon(Icons.logout_rounded, size: 18),
-                          label: const Text('Sair / Trocar conta'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                const Divider(height: 28),
-                Row(
-                  children: [
-                    Icon(
-                      Icons.cloud_sync_rounded,
-                      size: 20,
-                      color: themeState.accent,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Sincronização na Nuvem',
-                            style: TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          Text(
-                            user?.canSyncCloud == true
-                                ? (cloudSync.lastSyncedAt != null
-                                    ? 'Último backup em ${DateFormat('dd/MM/yyyy HH:mm').format(cloudSync.lastSyncedAt!)}'
-                                    : 'Salve suas playlists, curtidas e Recap para usar no PC e celular.')
-                                : 'Entre com sua conta Google para sincronizar sua biblioteca entre dispositivos.',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: themeState.preset.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  children: [
-                    FilledButton.icon(
-                      onPressed:
-                          (_isCloudSyncing || user == null || !user.canSyncCloud)
-                              ? null
-                              : () async {
-                                  setState(() => _isCloudSyncing = true);
-                                  try {
-                                    final res = await ref
-                                        .read(cloudSyncProvider.notifier)
-                                        .uploadBackup(user);
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            'Biblioteca salva na nuvem: ${res.playlists} playlists e ${res.tracks} músicas!',
-                                          ),
-                                        ),
-                                      );
-                                    }
-                                  } catch (e) {
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            e
-                                                .toString()
-                                                .replaceFirst('Exception: ', ''),
-                                          ),
-                                        ),
-                                      );
-                                    }
-                                  } finally {
-                                    if (mounted) {
-                                      setState(() => _isCloudSyncing = false);
-                                    }
-                                  }
-                                },
-                      icon: _isCloudSyncing
-                          ? const SizedBox(
-                              width: 15,
-                              height: 15,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.cloud_upload_rounded, size: 18),
-                      label: const Text('Salvar na Nuvem'),
-                    ),
-                    FilledButton.tonalIcon(
-                      onPressed:
-                          (_isCloudSyncing || user == null || !user.canSyncCloud)
-                              ? null
-                              : () async {
-                                  setState(() => _isCloudSyncing = true);
-                                  try {
-                                    final res = await ref
-                                        .read(cloudSyncProvider.notifier)
-                                        .restoreBackup(user);
-                                    await ref
-                                        .read(libraryControllerProvider.notifier)
-                                        .refresh();
-                                    ref.invalidate(recapControllerProvider);
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            'Restaurado: ${res.playlists} playlists e ${res.tracks} músicas!',
-                                          ),
-                                        ),
-                                      );
-                                    }
-                                  } catch (e) {
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            e
-                                                .toString()
-                                                .replaceFirst('Exception: ', ''),
-                                          ),
-                                        ),
-                                      );
-                                    }
-                                  } finally {
-                                    if (mounted) {
-                                      setState(() => _isCloudSyncing = false);
-                                    }
-                                  }
-                                },
-                      icon: const Icon(Icons.cloud_download_rounded, size: 18),
-                      label: const Text('Restaurar da Nuvem'),
-                    ),
-                  ],
-                ),
-              ],
+          child: ListTile(
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            leading: ZynkUserAvatar(
+              photoUrl: user?.photoUrl,
+              initials: user?.initials ?? 'ZM',
+              accent: themeState.accent,
+              radius: 22,
+            ),
+            title: Text(
+              user?.displayName ?? 'Seu Perfil',
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+            subtitle: Text(
+              'Perfil, seguidores, amigos e sincronização na nuvem agora têm aba própria',
+              style: TextStyle(
+                fontSize: 12.5,
+                color: themeState.preset.textSecondary,
+              ),
+            ),
+            trailing: FilledButton.tonalIcon(
+              onPressed: () => context.go('/profile'),
+              icon: const Icon(Icons.person_rounded, size: 17),
+              label: const Text('Abrir Perfil'),
             ),
           ),
         ),
         const SizedBox(height: 24),
 
-        // 2. Theme Presets Gallery
-        Text('Galeria de Temas', style: Theme.of(context).textTheme.titleLarge),
+        // 2. Layout Style Picker (4 interactive visual layouts!)
+        Text(
+          'Estilo de Layout',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Escolha a estrutura de navegação que você mais curte — muda na hora no PC e celular.',
+          style: TextStyle(
+            fontSize: 13,
+            color: themeState.preset.textSecondary,
+          ),
+        ),
         const SizedBox(height: 12),
         LayoutBuilder(
           builder: (context, constraints) {
             final cols = constraints.maxWidth >= 960
                 ? 4
-                : (constraints.maxWidth >= 600 ? 2 : 1);
+                : (constraints.maxWidth >= 560 ? 2 : 1);
             return GridView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              itemCount: ZynkThemePresets.all.length,
+              itemCount: ZynkLayoutStyle.values.length,
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: cols,
                 crossAxisSpacing: 12,
                 mainAxisSpacing: 12,
-                mainAxisExtent: 142,
+                mainAxisExtent: 138,
               ),
               itemBuilder: (context, index) {
-                final preset = ZynkThemePresets.all[index];
-                final selected = themeState.preset.id == preset.id;
-                return InkWell(
-                  borderRadius: BorderRadius.circular(18),
-                  onTap: () => themeNotifier.setPreset(preset),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: preset.background,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(
-                        color: selected ? preset.defaultAccent : preset.border,
-                        width: selected ? 2.2 : 1,
-                      ),
-                      boxShadow: selected
-                          ? [
-                              BoxShadow(
-                                color:
-                                    preset.defaultAccent.withValues(alpha: 0.26),
-                                blurRadius: 18,
-                                offset: const Offset(0, 6),
-                              ),
-                            ]
-                          : null,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: preset.surface,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: preset.border.withValues(alpha: 0.7),
-                              ),
-                            ),
-                            clipBehavior: Clip.antiAlias,
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 28,
-                                  color: preset.surfaceElevated,
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 6,
-                                    horizontal: 6,
-                                  ),
-                                  child: Column(
-                                    children: [
-                                      Container(
-                                        height: 5,
-                                        decoration: BoxDecoration(
-                                          color: preset.defaultAccent,
-                                          borderRadius:
-                                              BorderRadius.circular(4),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 5),
-                                      Container(
-                                        height: 4,
-                                        decoration: BoxDecoration(
-                                          color: preset.textSecondary
-                                              .withValues(alpha: 0.4),
-                                          borderRadius:
-                                              BorderRadius.circular(4),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Container(
-                                        height: 4,
-                                        decoration: BoxDecoration(
-                                          color: preset.textSecondary
-                                              .withValues(alpha: 0.25),
-                                          borderRadius:
-                                              BorderRadius.circular(4),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Expanded(
-                                  child: Container(
-                                    decoration: BoxDecoration(
-                                      gradient: LinearGradient(
-                                        colors: [
-                                          preset.defaultAccent
-                                              .withValues(alpha: 0.28),
-                                          preset.secondaryAccent
-                                              .withValues(alpha: 0.14),
-                                          preset.background,
-                                        ],
-                                        begin: Alignment.topLeft,
-                                        end: Alignment.bottomRight,
-                                      ),
-                                    ),
-                                    padding: const EdgeInsets.all(8),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Container(
-                                              width: 34,
-                                              height: 6,
-                                              decoration: BoxDecoration(
-                                                color: preset.textPrimary
-                                                    .withValues(alpha: 0.85),
-                                                borderRadius:
-                                                    BorderRadius.circular(4),
-                                              ),
-                                            ),
-                                            const Spacer(),
-                                            if (selected)
-                                              Icon(
-                                                Icons.check_circle_rounded,
-                                                color: preset.defaultAccent,
-                                                size: 16,
-                                              ),
-                                          ],
-                                        ),
-                                        Row(
-                                          children: [
-                                            Container(
-                                              width: 18,
-                                              height: 18,
-                                              decoration: BoxDecoration(
-                                                gradient: LinearGradient(
-                                                  colors: [
-                                                    preset.defaultAccent,
-                                                    preset.secondaryAccent,
-                                                  ],
-                                                ),
-                                                shape: BoxShape.circle,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 6),
-                                            Expanded(
-                                              child: Container(
-                                                height: 4,
-                                                decoration: BoxDecoration(
-                                                  color: preset.defaultAccent
-                                                      .withValues(alpha: 0.55),
-                                                  borderRadius:
-                                                      BorderRadius.circular(4),
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 9),
-                        Text(
-                          preset.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: preset.textPrimary,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 13.5,
-                          ),
-                        ),
-                        Text(
-                          preset.subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: preset.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                final style = ZynkLayoutStyle.values[index];
+                final selected = themeState.layoutStyle == style;
+                return _LayoutStyleCard(
+                  style: style,
+                  selected: selected,
+                  accent: themeState.accent,
+                  preset: themeState.preset,
+                  onTap: () => themeNotifier.setLayoutStyle(style),
                 );
               },
             );
           },
+        ),
+        const SizedBox(height: 26),
+
+        // 3. Animated Themes Gallery (Ultra-light GPU ambient)
+        Row(
+          children: [
+            Text(
+              'Temas Animados',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(width: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: themeState.accent.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: themeState.accent.withValues(alpha: 0.45),
+                ),
+              ),
+              child: Text(
+                'ULTRA-LEVE',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.8,
+                  color: themeState.accent,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Fundos vivos suaves na GPU sem pesar no PC nem gastar bateria no celular.',
+          style: TextStyle(
+            fontSize: 13,
+            color: themeState.preset.textSecondary,
+          ),
+        ),
+        const SizedBox(height: 12),
+        _buildThemeGrid(
+          presets: ZynkThemePresets.animated,
+          themeState: themeState,
+          themeNotifier: themeNotifier,
+        ),
+        const SizedBox(height: 24),
+
+        // 4. Classic Theme Presets Gallery
+        Text(
+          'Temas Clássicos',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        const SizedBox(height: 12),
+        _buildThemeGrid(
+          presets: ZynkThemePresets.classic,
+          themeState: themeState,
+          themeNotifier: themeNotifier,
         ),
         const SizedBox(height: 22),
 
@@ -522,6 +236,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                   value: themeState.dynamicPlayerColor,
                   onChanged: themeNotifier.setDynamicPlayerColor,
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Animações suaves nos temas animados'),
+                  subtitle: const Text(
+                    'Desative se quiser economia máxima de bateria mantendo as cores do tema.',
+                  ),
+                  value: themeState.enableThemeAnimations,
+                  onChanged: themeNotifier.setThemeAnimations,
                 ),
               ],
             ),
@@ -633,5 +356,502 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
       ],
     );
+  }
+
+  Widget _buildThemeGrid({
+    required List<ZynkThemePreset> presets,
+    required ZynkThemeState themeState,
+    required ZynkThemeNotifier themeNotifier,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cols = constraints.maxWidth >= 960
+            ? 4
+            : (constraints.maxWidth >= 600 ? 2 : 1);
+        return GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: presets.length,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+            mainAxisExtent: 146,
+          ),
+          itemBuilder: (context, index) {
+            final preset = presets[index];
+            final selected = themeState.preset.id == preset.id;
+            return InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: () => themeNotifier.setPreset(preset),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 220),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: preset.background,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: selected ? preset.defaultAccent : preset.border,
+                    width: selected ? 2.2 : 1,
+                  ),
+                  boxShadow: selected
+                      ? [
+                          BoxShadow(
+                            color: preset.defaultAccent.withValues(alpha: 0.26),
+                            blurRadius: 18,
+                            offset: const Offset(0, 6),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: preset.surface,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: preset.border.withValues(alpha: 0.7),
+                          ),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 26,
+                              color: preset.surfaceElevated,
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 6,
+                                horizontal: 5,
+                              ),
+                              child: Column(
+                                children: [
+                                  Container(
+                                    height: 5,
+                                    decoration: BoxDecoration(
+                                      color: preset.defaultAccent,
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 5),
+                                  Container(
+                                    height: 4,
+                                    decoration: BoxDecoration(
+                                      color: preset.textSecondary
+                                          .withValues(alpha: 0.4),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Container(
+                                    height: 4,
+                                    decoration: BoxDecoration(
+                                      color: preset.textSecondary
+                                          .withValues(alpha: 0.25),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Expanded(
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      preset.defaultAccent
+                                          .withValues(alpha: 0.34),
+                                      preset.secondaryAccent
+                                          .withValues(alpha: 0.18),
+                                      preset.background,
+                                    ],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  ),
+                                ),
+                                padding: const EdgeInsets.all(8),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        if (preset.isAnimated)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 5,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: preset.defaultAccent
+                                                  .withValues(alpha: 0.22),
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  Icons.auto_awesome_rounded,
+                                                  size: 10,
+                                                  color: preset.defaultAccent,
+                                                ),
+                                                const SizedBox(width: 3),
+                                                Text(
+                                                  'VIVO',
+                                                  style: TextStyle(
+                                                    fontSize: 8.5,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: preset.defaultAccent,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          )
+                                        else
+                                          Container(
+                                            width: 34,
+                                            height: 6,
+                                            decoration: BoxDecoration(
+                                              color: preset.textPrimary
+                                                  .withValues(alpha: 0.85),
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                            ),
+                                          ),
+                                        const Spacer(),
+                                        if (selected)
+                                          Icon(
+                                            Icons.check_circle_rounded,
+                                            color: preset.defaultAccent,
+                                            size: 16,
+                                          ),
+                                      ],
+                                    ),
+                                    Row(
+                                      children: [
+                                        Container(
+                                          width: 18,
+                                          height: 18,
+                                          decoration: BoxDecoration(
+                                            gradient: LinearGradient(
+                                              colors: [
+                                                preset.defaultAccent,
+                                                preset.secondaryAccent,
+                                              ],
+                                            ),
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Container(
+                                            height: 4,
+                                            decoration: BoxDecoration(
+                                              color: preset.defaultAccent
+                                                  .withValues(alpha: 0.55),
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 9),
+                    Text(
+                      preset.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: preset.textPrimary,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                    Text(
+                      preset.subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: preset.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _LayoutStyleCard extends StatelessWidget {
+  const _LayoutStyleCard({
+    required this.style,
+    required this.selected,
+    required this.accent,
+    required this.preset,
+    required this.onTap,
+  });
+
+  final ZynkLayoutStyle style;
+  final bool selected;
+  final Color accent;
+  final ZynkThemePreset preset;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: preset.surface,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: selected ? accent : preset.border,
+            width: selected ? 2.2 : 1,
+          ),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: accent.withValues(alpha: 0.22),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ]
+              : null,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: preset.background,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: preset.border.withValues(alpha: 0.65),
+                  ),
+                ),
+                child: _buildWireframe(),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    style.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13.5,
+                      color: selected ? accent : preset.textPrimary,
+                    ),
+                  ),
+                ),
+                if (selected)
+                  Icon(Icons.check_circle_rounded, color: accent, size: 16),
+              ],
+            ),
+            Text(
+              style.subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                color: preset.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWireframe() {
+    final dim = preset.textSecondary.withValues(alpha: 0.25);
+    final panel = preset.surfaceElevated;
+
+    switch (style) {
+      case ZynkLayoutStyle.classic:
+        return Row(
+          children: [
+            Container(
+              width: 30,
+              decoration: BoxDecoration(
+                color: panel,
+                borderRadius: BorderRadius.circular(5),
+              ),
+              padding: const EdgeInsets.all(4),
+              child: Column(
+                children: [
+                  Container(height: 4, color: accent),
+                  const SizedBox(height: 4),
+                  Container(height: 3, color: dim),
+                  const SizedBox(height: 3),
+                  Container(height: 3, color: dim),
+                ],
+              ),
+            ),
+            const SizedBox(width: 5),
+            Expanded(
+              child: Container(
+                decoration: BoxDecoration(
+                  color: panel.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+              ),
+            ),
+          ],
+        );
+      case ZynkLayoutStyle.compact:
+        return Row(
+          children: [
+            Container(
+              width: 14,
+              decoration: BoxDecoration(
+                color: panel,
+                borderRadius: BorderRadius.circular(5),
+              ),
+              padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 3),
+              child: Column(
+                children: [
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: accent,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: dim,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: dim,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 5),
+            Expanded(
+              child: Container(
+                decoration: BoxDecoration(
+                  color: panel.withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+              ),
+            ),
+          ],
+        );
+      case ZynkLayoutStyle.floating:
+        return Column(
+          children: [
+            Expanded(
+              child: Row(
+                children: [
+                  Container(
+                    width: 24,
+                    margin: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                      color: panel,
+                      borderRadius: BorderRadius.circular(7),
+                      border: Border.all(color: accent.withValues(alpha: 0.5)),
+                    ),
+                  ),
+                  Expanded(
+                    child: Container(
+                      margin: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(
+                        color: panel.withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(7),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              height: 7,
+              margin: const EdgeInsets.fromLTRB(12, 3, 12, 0),
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+          ],
+        );
+      case ZynkLayoutStyle.minimal:
+        return Column(
+          children: [
+            Container(
+              height: 11,
+              padding: const EdgeInsets.symmetric(horizontal: 5),
+              decoration: BoxDecoration(
+                color: panel,
+                borderRadius: BorderRadius.circular(5),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 14,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: accent,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Container(width: 12, height: 4, color: dim),
+                  const SizedBox(width: 4),
+                  Container(width: 12, height: 4, color: dim),
+                ],
+              ),
+            ),
+            const SizedBox(height: 5),
+            Expanded(
+              child: Container(
+                decoration: BoxDecoration(
+                  color: panel.withValues(alpha: 0.5),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+              ),
+            ),
+          ],
+        );
+    }
   }
 }

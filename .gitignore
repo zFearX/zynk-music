@@ -53,3 +53,5 @@ backend/cache.json
 
 backend/backups.json
 dist/
+
+backend/social.json

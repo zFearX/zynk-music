@@ -1,9 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/models/user_profile.dart';
 import '../../../services/sources/zynk_backend_service.dart';
+import '../../../services/sync/cloud_sync_service.dart';
+import '../../library/controller/library_controller.dart';
+import '../../recap/controller/recap_controller.dart';
 import '../data/auth_repository.dart';
 
 class AuthState {
@@ -12,6 +16,8 @@ class AuthState {
     this.isInitialized = false,
     this.isLoading = false,
     this.isWaitingGoogleBrowser = false,
+    this.isSyncingLibrary = false,
+    this.googleAuthUrl,
     this.errorMessage,
   });
 
@@ -19,6 +25,8 @@ class AuthState {
   final bool isInitialized;
   final bool isLoading;
   final bool isWaitingGoogleBrowser;
+  final bool isSyncingLibrary;
+  final String? googleAuthUrl;
   final String? errorMessage;
 
   bool get isAuthenticated => user != null;
@@ -29,6 +37,9 @@ class AuthState {
     bool? isInitialized,
     bool? isLoading,
     bool? isWaitingGoogleBrowser,
+    bool? isSyncingLibrary,
+    String? googleAuthUrl,
+    bool clearGoogleAuthUrl = false,
     String? errorMessage,
     bool clearError = false,
   }) {
@@ -38,6 +49,9 @@ class AuthState {
       isLoading: isLoading ?? this.isLoading,
       isWaitingGoogleBrowser:
           isWaitingGoogleBrowser ?? this.isWaitingGoogleBrowser,
+      isSyncingLibrary: isSyncingLibrary ?? this.isSyncingLibrary,
+      googleAuthUrl:
+          clearGoogleAuthUrl ? null : (googleAuthUrl ?? this.googleAuthUrl),
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
   }
@@ -65,6 +79,24 @@ class AuthController extends Notifier<AuthState> {
       user: saved,
       isInitialized: true,
     );
+    if (saved != null && saved.canSyncCloud) {
+      unawaited(_autoSyncAndRefresh(saved, isFreshLogin: false));
+    }
+  }
+
+  Future<void> _autoSyncAndRefresh(
+    UserProfile profile, {
+    required bool isFreshLogin,
+  }) async {
+    try {
+      final changed = await ref
+          .read(cloudSyncProvider.notifier)
+          .syncOnStart(profile, isFreshLogin: isFreshLogin);
+      if (changed) {
+        await ref.read(libraryControllerProvider.notifier).refresh();
+        ref.invalidate(recapControllerProvider);
+      }
+    } catch (_) {}
   }
 
   void clearError() {
@@ -102,6 +134,8 @@ class AuthController extends Notifier<AuthState> {
     state = state.copyWith(
       isLoading: true,
       isWaitingGoogleBrowser: false,
+      isSyncingLibrary: false,
+      clearGoogleAuthUrl: true,
       clearError: true,
     );
 
@@ -112,6 +146,7 @@ class AuthController extends Notifier<AuthState> {
       state = state.copyWith(
         isLoading: true,
         isWaitingGoogleBrowser: true,
+        googleAuthUrl: start.authUrl,
       );
 
       final deadline = DateTime.now().add(const Duration(minutes: 3));
@@ -127,9 +162,18 @@ class AuthController extends Notifier<AuthState> {
 
         if (profile != null) {
           state = state.copyWith(
+            isWaitingGoogleBrowser: false,
+            isSyncingLibrary: true,
+            clearGoogleAuthUrl: true,
+          );
+          await _autoSyncAndRefresh(profile, isFreshLogin: true);
+          if (_googleAttemptId != attemptId) return;
+
+          state = state.copyWith(
             user: profile,
             isLoading: false,
             isWaitingGoogleBrowser: false,
+            isSyncingLibrary: false,
             isInitialized: true,
             clearError: true,
           );
@@ -141,6 +185,8 @@ class AuthController extends Notifier<AuthState> {
         state = state.copyWith(
           isLoading: false,
           isWaitingGoogleBrowser: false,
+          isSyncingLibrary: false,
+          clearGoogleAuthUrl: true,
           errorMessage: 'Tempo limite esgotado aguardando o login no Google.',
         );
       }
@@ -149,9 +195,19 @@ class AuthController extends Notifier<AuthState> {
       state = state.copyWith(
         isLoading: false,
         isWaitingGoogleBrowser: false,
+        isSyncingLibrary: false,
+        clearGoogleAuthUrl: true,
         errorMessage: _friendlyError(e),
       );
     }
+  }
+
+  Future<void> reopenGoogleBrowser() async {
+    final url = state.googleAuthUrl;
+    if (url == null || url.isEmpty) return;
+    try {
+      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (_) {}
   }
 
   void cancelGoogleSignIn() {
@@ -159,6 +215,8 @@ class AuthController extends Notifier<AuthState> {
     state = state.copyWith(
       isLoading: false,
       isWaitingGoogleBrowser: false,
+      isSyncingLibrary: false,
+      clearGoogleAuthUrl: true,
       clearError: true,
     );
   }
