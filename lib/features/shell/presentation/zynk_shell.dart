@@ -431,19 +431,23 @@ class _ZynkShellState extends ConsumerState<ZynkShell> {
             ),
       body: Stack(
         children: [
-          if (!_isInPipMode) widget.child,
+          Offstage(
+            offstage: _isInPipMode,
+            child: widget.child,
+          ),
           Positioned.fill(
+            key: const ValueKey('zynk_yt_dock_slot'),
             child: YouTubeEmbedDock(
               defaultBottomMargin: _isInPipMode ? 4 : 84,
             ),
           ),
-          if (!_isInPipMode)
-            const Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
+          Offstage(
+            offstage: _isInPipMode,
+            child: const Align(
+              alignment: Alignment.bottomCenter,
               child: MobileMiniPlayer(),
             ),
+          ),
         ],
       ),
       bottomNavigationBar: _isInPipMode
@@ -476,11 +480,12 @@ class _ZynkShellState extends ConsumerState<ZynkShell> {
             ),
     );
 
-    if (!pocketMode) return mobileScaffold;
+    // Always keep the exact same root Stack tree so toggling Pocket Mode
+    // NEVER unmounts/remounts the Scaffold or resets the YouTube WebView!
     return Stack(
       children: [
         mobileScaffold,
-        const PocketModeOverlay(),
+        if (pocketMode) const PocketModeOverlay(),
       ],
     );
   }
