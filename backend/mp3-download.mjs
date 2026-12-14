@@ -58,6 +58,10 @@ export function createMp3DownloadHandler({ run = runTool } = {}) {
   let toolsCheck;
   let toolsCheckedAt = 0;
   return async function handleMp3(req, res, url) {
+    if (url.pathname.startsWith('/api/download/')) {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Disposition');
+    }
     if (url.pathname === '/api/download/status' && req.method === 'GET') {
       if (!toolsCheck || Date.now() - toolsCheckedAt > 60000) {
         toolsCheckedAt = Date.now();

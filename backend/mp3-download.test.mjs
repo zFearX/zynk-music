@@ -53,6 +53,7 @@ test('serves exact converted bytes, fixed URL and cleans temporary directory', a
   const response = await fetch(`${base}/api/download/mp3?videoId=abcdefghijk`, { method: 'POST' });
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('content-type'), 'audio/mpeg');
+  assert.equal(response.headers.get('access-control-allow-origin'), '*');
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), expected);
   // The body can arrive just before the handler's finally block completes.
   await new Promise(resolve => setTimeout(resolve, 50));
