@@ -40,8 +40,8 @@ const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
 const GOOGLE_CLIENT_SECRET = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
 const SUPABASE_ANON_KEY = (process.env.SUPABASE_ANON_KEY || '').trim();
-const APP_LATEST_VERSION = (process.env.APP_LATEST_VERSION || '1.3.0').trim();
-const APP_LATEST_BUILD = Number(process.env.APP_LATEST_BUILD || 7);
+const APP_LATEST_VERSION = (process.env.APP_LATEST_VERSION || '1.3.1').trim();
+const APP_LATEST_BUILD = Number(process.env.APP_LATEST_BUILD || 8);
 const APP_WINDOWS_URL = (process.env.APP_WINDOWS_URL || '').trim();
 const APP_ANDROID_URL = (process.env.APP_ANDROID_URL || '').trim();
 const APP_RELEASE_NOTES = (process.env.APP_RELEASE_NOTES || 'Zynk Music pronto para ouvir com amigos!').trim();
@@ -322,6 +322,7 @@ function mapCreatorTrackToZynkTrack(row) {
     accentColorValue: 0xFF22D3EE,
     creatorId: row.creatorId,
     genre: row.genre || 'Independente',
+    hasLyrics: Boolean(row.lyrics && String(row.lyrics).trim()),
     createdAt: row.createdAt || null,
   };
 }
@@ -355,6 +356,7 @@ async function ensureCreatorsLoaded() {
                 source: r.source || 'catalog',
                 sourceUri: r.source_uri,
                 artworkUrl: r.artwork_url || null,
+                lyrics: r.lyrics || null,
                 durationMs: Number(r.duration_ms || 180000),
                 createdAt: r.created_at || null,
               });
@@ -2915,7 +2917,13 @@ const server = http.createServer(async (req, res) => {
       const creatorPhotoUrl = body.creatorPhotoUrl
         ? String(body.creatorPhotoUrl).trim()
         : null;
-      const artworkUrl = body.artworkUrl ? String(body.artworkUrl).trim() : null;
+      let artworkUrl = body.artworkUrl ? String(body.artworkUrl).trim() : null;
+      const artworkBase64 = String(body.artworkBase64 || '').trim();
+      const artworkExt = String(body.artworkExt || 'jpg')
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '') || 'jpg';
+      const rawLyrics = String(body.lyrics || '').trim();
+      const lyrics = rawLyrics ? rawLyrics.slice(0, 25000) : null;
       const durationMs = Math.max(30000, Number(body.durationMs || 180000));
 
       if (!creatorId || !creatorName || !title) {
@@ -2926,8 +2934,53 @@ const server = http.createServer(async (req, res) => {
       }
 
       const id = `creator_${crypto.randomBytes(6).toString('hex')}`;
+      const safeCreatorId = creatorId.replace(/[^a-zA-Z0-9_-]/g, '_');
       let source = 'catalog';
       let sourceUri = '';
+
+      if (artworkBase64) {
+        if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+          sendJson(res, 503, {
+            error: 'Configure o Supabase no servidor para enviar capa da música.',
+          });
+          return;
+        }
+        const imgBuf = Buffer.from(artworkBase64, 'base64');
+        if (imgBuf.length > 4 * 1024 * 1024) {
+          sendJson(res, 413, {
+            error: 'Foto da capa muito grande. Limite máximo: 4 MB.',
+          });
+          return;
+        }
+        const imgMime =
+          artworkExt === 'png'
+            ? 'image/png'
+            : (artworkExt === 'webp' ? 'image/webp' : 'image/jpeg');
+        const safeImgExt =
+          artworkExt === 'png' || artworkExt === 'webp' ? artworkExt : 'jpg';
+        const coverPath = `covers/${safeCreatorId}/${id}.${safeImgExt}`;
+        const coverResp = await fetch(
+          `${SUPABASE_URL}/storage/v1/object/zynk-creator-audio/${coverPath}`,
+          {
+            method: 'POST',
+            headers: {
+              apikey: SUPABASE_ANON_KEY,
+              Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+              'Content-Type': imgMime,
+              'x-upsert': 'true',
+            },
+            body: imgBuf,
+          },
+        );
+        if (!coverResp.ok) {
+          const txt = await coverResp.text().catch(() => '');
+          sendJson(res, 502, {
+            error: `Falha ao enviar capa pro Storage: ${txt || coverResp.status}`,
+          });
+          return;
+        }
+        artworkUrl = `${SUPABASE_URL}/storage/v1/object/public/zynk-creator-audio/${coverPath}`;
+      }
 
       const audioBase64 = String(body.audioBase64 || '').trim();
       const audioExt = String(body.audioExt || 'mp3')
@@ -3007,6 +3060,7 @@ const server = http.createServer(async (req, res) => {
         source,
         sourceUri,
         artworkUrl: artworkUrl || creatorPhotoUrl,
+        lyrics,
         durationMs,
         createdAt: new Date().toISOString(),
       };
@@ -3031,6 +3085,7 @@ const server = http.createServer(async (req, res) => {
               source: record.source,
               source_uri: record.sourceUri,
               artwork_url: record.artworkUrl,
+              lyrics: record.lyrics,
               duration_ms: record.durationMs,
               created_at: record.createdAt,
             }),
@@ -3047,6 +3102,7 @@ const server = http.createServer(async (req, res) => {
 
       creatorTracks.set(record.id, record);
       searchCache.clear();
+      lyricsCache.clear();
       sendJson(res, 200, { ok: true, track: mapCreatorTrackToZynkTrack(record) });
       return;
     }
@@ -3064,6 +3120,7 @@ const server = http.createServer(async (req, res) => {
       }
       creatorTracks.delete(id);
       searchCache.clear();
+      lyricsCache.clear();
       if (SUPABASE_URL && SUPABASE_ANON_KEY) {
         try {
           const delUrl = new URL(`${SUPABASE_URL}/rest/v1/zynk_creator_tracks`);
@@ -3126,6 +3183,25 @@ const server = http.createServer(async (req, res) => {
       if (!title) {
         sendJson(res, 400, { error: 'Parâmetro title obrigatório.' });
         return;
+      }
+      await ensureCreatorsLoaded();
+      const normTitle = normalizeText(title);
+      const normArtist = normalizeText(artist);
+      for (const ct of creatorTracks.values()) {
+        if (!ct.lyrics || !String(ct.lyrics).trim()) continue;
+        const ctTitle = normalizeText(ct.title || '');
+        const ctArtist = normalizeText(ct.creatorName || '');
+        if (ctTitle === normTitle && (!normArtist || ctArtist === normArtist)) {
+          const synced = parseLrcLines(ct.lyrics);
+          const plain = String(ct.lyrics).trim();
+          sendJson(res, 200, {
+            found: true,
+            synced,
+            plain,
+            instrumental: false,
+          });
+          return;
+        }
       }
       const payload = await fetchSyncedLyrics(title, artist, album, durationSec);
       sendJson(res, 200, payload);

@@ -90,6 +90,7 @@ create table if not exists public.zynk_creator_tracks (
   source text not null default 'catalog',
   source_uri text not null,
   artwork_url text,
+  lyrics text,
   duration_ms integer not null default 180000,
   created_at timestamptz not null default now()
 );

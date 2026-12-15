@@ -30,6 +30,7 @@ enum _LibraryTab { playlists, liked, local, all }
 class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   _LibraryTab _tab = _LibraryTab.playlists;
   String? _openPlaylistId;
+  bool _isReorderingPlaylists = false;
 
   @override
   void initState() {
@@ -176,6 +177,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         Wrap(
           spacing: 8,
           runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             ChoiceChip(
               label: Text('Playlists (${library.playlists.length})'),
@@ -185,26 +187,57 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             ChoiceChip(
               label: Text('Curtidas (${library.likedTracks.length})'),
               selected: _tab == _LibraryTab.liked,
-              onSelected: (_) => setState(() => _tab = _LibraryTab.liked),
+              onSelected: (_) => setState(() {
+                _tab = _LibraryTab.liked;
+                _isReorderingPlaylists = false;
+              }),
             ),
             ChoiceChip(
               label: Text('Locais (${library.localTracks.length})'),
               selected: _tab == _LibraryTab.local,
-              onSelected: (_) => setState(() => _tab = _LibraryTab.local),
+              onSelected: (_) => setState(() {
+                _tab = _LibraryTab.local;
+                _isReorderingPlaylists = false;
+              }),
             ),
             ChoiceChip(
               label: Text('Todas (${library.tracks.length})'),
               selected: _tab == _LibraryTab.all,
-              onSelected: (_) => setState(() => _tab = _LibraryTab.all),
+              onSelected: (_) => setState(() {
+                _tab = _LibraryTab.all;
+                _isReorderingPlaylists = false;
+              }),
             ),
+            if (_tab == _LibraryTab.playlists && library.playlists.length > 1)
+              _isReorderingPlaylists
+                  ? FilledButton.tonalIcon(
+                      onPressed: () =>
+                          setState(() => _isReorderingPlaylists = false),
+                      icon: const Icon(Icons.check_rounded, size: 18),
+                      label: const Text('Concluir ordem'),
+                    )
+                  : OutlinedButton.icon(
+                      onPressed: () =>
+                          setState(() => _isReorderingPlaylists = true),
+                      icon: const Icon(Icons.swap_vert_rounded, size: 18),
+                      label: const Text('Reordenar playlists'),
+                    ),
           ],
         ),
         const SizedBox(height: 20),
         if (_tab == _LibraryTab.playlists)
-          _PlaylistsGrid(
-            playlists: library.playlists,
-            onOpen: (id) => setState(() => _openPlaylistId = id),
-          )
+          _isReorderingPlaylists && library.playlists.length > 1
+              ? _ReorderablePlaylistsList(
+                  playlists: library.playlists,
+                  onOpen: (id) => setState(() {
+                    _isReorderingPlaylists = false;
+                    _openPlaylistId = id;
+                  }),
+                )
+              : _PlaylistsGrid(
+                  playlists: library.playlists,
+                  onOpen: (id) => setState(() => _openPlaylistId = id),
+                )
         else if (_tab == _LibraryTab.liked)
           _TrackListSection(
             tracks: library.likedTracks,
@@ -268,7 +301,15 @@ class _PlaylistsGrid extends ConsumerWidget {
           ),
           itemBuilder: (context, index) {
             final pl = playlists[index];
-            return Card(
+            final plTracks = library.tracksForPlaylist(pl);
+            return PlaylistContextMenuRegion(
+              playlist: pl,
+              tracks: plTracks,
+              onEdit: () => _showEditPlaylistDialog(context, ref, pl, plTracks),
+              onDelete: () => ref
+                  .read(libraryControllerProvider.notifier)
+                  .deletePlaylist(pl.id),
+              child: Card(
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 onTap: () => onOpen(pl.id),
@@ -281,7 +322,7 @@ class _PlaylistsGrid extends ConsumerWidget {
                         children: [
                           PlaylistCover(
                             playlist: pl,
-                            tracks: library.tracksForPlaylist(pl),
+                            tracks: plTracks,
                             width: 56,
                             height: 56,
                             borderRadius: 14,
@@ -290,12 +331,11 @@ class _PlaylistsGrid extends ConsumerWidget {
                           const Spacer(),
                           FilledButton(
                             onPressed: () {
-                              final tracks = library.tracksForPlaylist(pl);
-                              if (tracks.isNotEmpty) {
+                              if (plTracks.isNotEmpty) {
                                 ref
                                     .read(playerControllerProvider.notifier)
-                                    .playTrack(tracks.first,
-                                        contextQueue: tracks);
+                                    .playTrack(plTracks.first,
+                                        contextQueue: plTracks);
                               }
                             },
                             style: FilledButton.styleFrom(
@@ -336,10 +376,104 @@ class _PlaylistsGrid extends ConsumerWidget {
                   ),
                 ),
               ),
+            ),
             );
           },
         );
       },
+    );
+  }
+}
+
+class _ReorderablePlaylistsList extends ConsumerWidget {
+  const _ReorderablePlaylistsList({
+    required this.playlists,
+    required this.onOpen,
+  });
+
+  final List<PlaylistModel> playlists;
+  final ValueChanged<String> onOpen;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final library = ref.watch(libraryControllerProvider);
+    final notifier = ref.read(libraryControllerProvider.notifier);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10, left: 4),
+          child: Text(
+            'Arraste pelo ícone ≡ ou use as setas para mudar a ordem das suas playlists.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+        ReorderableListView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          buildDefaultDragHandles: false,
+          itemCount: playlists.length,
+          onReorderItem: (oldIndex, newIndex) =>
+              notifier.reorderPlaylists(oldIndex, newIndex),
+          itemBuilder: (context, index) {
+            final pl = playlists[index];
+            final plTracks = library.tracksForPlaylist(pl);
+            return Card(
+              key: ValueKey('pl_order_${pl.id}'),
+              margin: const EdgeInsets.symmetric(vertical: 4),
+              child: ListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 4,
+                ),
+                leading: PlaylistCover(
+                  playlist: pl,
+                  tracks: plTracks,
+                  width: 46,
+                  height: 46,
+                  borderRadius: 12,
+                  iconSize: 22,
+                ),
+                title: Text(
+                  pl.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text('${pl.trackIds.length} músicas'),
+                onTap: () => onOpen(pl.id),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: 'Mover para cima',
+                      icon: const Icon(Icons.keyboard_arrow_up_rounded),
+                      onPressed: index == 0
+                          ? null
+                          : () => notifier.reorderPlaylists(index, index - 1),
+                    ),
+                    IconButton(
+                      tooltip: 'Mover para baixo',
+                      icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                      onPressed: index == playlists.length - 1
+                          ? null
+                          : () => notifier.reorderPlaylists(index, index + 1),
+                    ),
+                    ReorderableDragStartListener(
+                      index: index,
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 6),
+                        child: Icon(Icons.drag_handle_rounded, size: 22),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ],
     );
   }
 }
@@ -805,27 +939,45 @@ class _PlaylistDetailViewState extends ConsumerState<_PlaylistDetailView> {
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        formatDuration(track.duration),
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
+                      if (MediaQuery.sizeOf(context).width >= 520)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: Text(
+                            formatDuration(track.duration),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
                       IconButton(
                         tooltip: 'Remover da playlist',
+                        visualDensity: VisualDensity.compact,
                         icon: const Icon(
                           Icons.remove_circle_outline_rounded,
                           size: 20,
                         ),
-                        onPressed: () => ref
-                            .read(libraryControllerProvider.notifier)
-                            .removeTrackFromPlaylist(playlist.id, track.id),
+                        onPressed: () async {
+                          await ref
+                              .read(libraryControllerProvider.notifier)
+                              .removeTrackFromPlaylist(playlist.id, track.id);
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  '"${track.title}" removida da playlist.',
+                                ),
+                              ),
+                            );
+                          }
+                        },
                       ),
                       IconButton(
+                        visualDensity: VisualDensity.compact,
                         icon: const Icon(Icons.more_vert_rounded, size: 20),
                         onPressed: () => showTrackActionSheet(
                           context,
                           ref,
                           track,
                           contextQueue: tracks,
+                          playlistId: playlist.id,
                         ),
                       ),
                       ReorderableDragStartListener(

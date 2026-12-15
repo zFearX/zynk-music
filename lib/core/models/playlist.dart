@@ -9,6 +9,7 @@ class PlaylistModel {
     this.coverImagePath,
     required this.trackIds,
     required this.createdAt,
+    this.sortOrder = 0,
   });
 
   final String id;
@@ -18,6 +19,7 @@ class PlaylistModel {
   final String? coverImagePath;
   final List<String> trackIds;
   final DateTime createdAt;
+  final int sortOrder;
 
   Color get coverColor => Color(coverColorValue);
 
@@ -30,6 +32,7 @@ class PlaylistModel {
     bool clearCoverImagePath = false,
     List<String>? trackIds,
     DateTime? createdAt,
+    int? sortOrder,
   }) {
     return PlaylistModel(
       id: id ?? this.id,
@@ -41,6 +44,7 @@ class PlaylistModel {
           : (coverImagePath ?? this.coverImagePath),
       trackIds: trackIds ?? this.trackIds,
       createdAt: createdAt ?? this.createdAt,
+      sortOrder: sortOrder ?? this.sortOrder,
     );
   }
 
@@ -52,13 +56,15 @@ class PlaylistModel {
       'cover_color': coverColorValue,
       'cover_image_path': coverImagePath,
       'created_at': createdAt.millisecondsSinceEpoch,
+      'sort_order': sortOrder,
     };
   }
 
   factory PlaylistModel.fromDbMap(
     Map<String, Object?> map,
-    List<String> trackIds,
-  ) {
+    List<String> trackIds, {
+    int fallbackSortOrder = 0,
+  }) {
     return PlaylistModel(
       id: map['id'] as String,
       name: map['name'] as String,
@@ -69,6 +75,7 @@ class PlaylistModel {
       createdAt: DateTime.fromMillisecondsSinceEpoch(
         (map['created_at'] as int?) ?? DateTime.now().millisecondsSinceEpoch,
       ),
+      sortOrder: (map['sort_order'] as int?) ?? fallbackSortOrder,
     );
   }
 }

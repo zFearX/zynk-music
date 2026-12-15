@@ -9,8 +9,8 @@ import '../../core/models/music_source.dart';
 import '../../core/models/track.dart';
 
 /// Current compiled app version (matched against /api/app-version for updates).
-const String kCurrentAppVersion = '1.3.0';
-const int kCurrentAppBuild = 7;
+const String kCurrentAppVersion = '1.3.1';
+const int kCurrentAppBuild = 8;
 
 /// Default backend URL. Can be baked into release builds via:
 /// `flutter build windows --release --dart-define=ZYNK_BACKEND_URL=https://...`
@@ -41,10 +41,10 @@ class AppVersionInfo {
   final DateTime? publishedAt;
 
   bool get hasUpdate {
-    final cmp = _compareSemver(version, kCurrentAppVersion);
-    if (cmp > 0) return true;
-    if (cmp < 0) return false;
-    return buildNumber > kCurrentAppBuild;
+    // Only notify when the published semantic version is strictly newer than
+    // the installed app version (prevents false-positive update alerts when
+    // the user is already on the same release tag, e.g. 1.3.0 == 1.3.0).
+    return _compareSemver(version, kCurrentAppVersion) > 0;
   }
 
   String get downloadUrlForCurrentPlatform {

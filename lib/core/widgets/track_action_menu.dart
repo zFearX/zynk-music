@@ -345,6 +345,7 @@ Future<void> showTrackActionSheet(
   WidgetRef ref,
   Track track, {
   List<Track>? contextQueue,
+  String? playlistId,
 }) async {
   await showModalBottomSheet<void>(
     context: context,
@@ -465,6 +466,35 @@ Future<void> showTrackActionSheet(
                   showAddToPlaylistDialog(context, ref, track);
                 },
               ),
+              if (playlistId != null)
+                ListTile(
+                  leading: const Icon(
+                    Icons.remove_circle_outline_rounded,
+                    color: Color(0xFFFF5C77),
+                  ),
+                  title: const Text(
+                    'Remover desta playlist',
+                    style: TextStyle(
+                      color: Color(0xFFFF5C77),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    await ref
+                        .read(libraryControllerProvider.notifier)
+                        .removeTrackFromPlaylist(playlistId, track.id);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            '"${track.title}" removida da playlist.',
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                ),
               ListTile(
                 leading: Icon(
                   track.isLiked

@@ -177,9 +177,16 @@ class LibraryController extends Notifier<LibraryState> {
       coverColorValue: deterministicAccentColor(name),
       trackIds: initialTrackIds,
       createdAt: DateTime.now(),
+      sortOrder: 0,
     );
+    final nextList = [
+      playlist,
+      for (var i = 0; i < state.playlists.length; i++)
+        state.playlists[i].copyWith(sortOrder: i + 1),
+    ];
     await _db.savePlaylist(playlist);
-    state = state.copyWith(playlists: [playlist, ...state.playlists]);
+    await _db.savePlaylistsOrder(nextList);
+    state = state.copyWith(playlists: nextList);
     _scheduleCloudSync();
     return playlist;
   }
@@ -255,6 +262,20 @@ class LibraryController extends Notifier<LibraryState> {
     final list = [...state.playlists]..[idx] = updated;
     state = state.copyWith(playlists: list);
     await _db.savePlaylist(updated);
+    _scheduleCloudSync();
+  }
+
+  Future<void> reorderPlaylists(int oldIndex, int newIndex) async {
+    final list = [...state.playlists];
+    if (oldIndex < 0 || oldIndex >= list.length) return;
+    final moved = list.removeAt(oldIndex);
+    list.insert(newIndex.clamp(0, list.length), moved);
+
+    final reindexed = [
+      for (var i = 0; i < list.length; i++) list[i].copyWith(sortOrder: i),
+    ];
+    state = state.copyWith(playlists: reindexed);
+    await _db.savePlaylistsOrder(reindexed);
     _scheduleCloudSync();
   }
 

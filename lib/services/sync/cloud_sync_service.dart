@@ -319,12 +319,16 @@ class CloudSyncNotifier extends Notifier<CloudSyncState> {
     }
 
     final cloudPlaylistIds = <String>{};
-    for (final rawPl in rawPlaylists) {
-      final m = rawPl as Map<String, dynamic>;
+    for (var i = 0; i < rawPlaylists.length; i++) {
+      final m = rawPlaylists[i] as Map<String, dynamic>;
       final ids = ((m['track_ids'] as List<dynamic>?) ?? [])
           .map((x) => x.toString())
           .toList();
-      final pl = PlaylistModel.fromDbMap(m.cast(), ids);
+      final pl = PlaylistModel.fromDbMap(
+        m.cast(),
+        ids,
+        fallbackSortOrder: i,
+      );
       cloudPlaylistIds.add(pl.id);
       await db.savePlaylist(pl);
     }

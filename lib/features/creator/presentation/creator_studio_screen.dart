@@ -26,9 +26,12 @@ class CreatorStudioScreen extends ConsumerStatefulWidget {
 class _CreatorStudioScreenState extends ConsumerState<CreatorStudioScreen> {
   final _titleCtrl = TextEditingController();
   final _linkCtrl = TextEditingController();
+  final _lyricsCtrl = TextEditingController();
   String _genre = 'Trap';
   String? _selectedAudioPath;
   String? _selectedAudioName;
+  String? _selectedCoverPath;
+  String? _selectedCoverName;
   bool _isUploading = false;
   bool _isLoadingMine = true;
   List<Track> _myTracks = const [];
@@ -55,6 +58,7 @@ class _CreatorStudioScreenState extends ConsumerState<CreatorStudioScreen> {
   void dispose() {
     _titleCtrl.dispose();
     _linkCtrl.dispose();
+    _lyricsCtrl.dispose();
     super.dispose();
   }
 
@@ -120,6 +124,20 @@ class _CreatorStudioScreenState extends ConsumerState<CreatorStudioScreen> {
     });
   }
 
+  Future<void> _pickCoverImage() async {
+    final files = await FilePicker.pickFiles(
+      type: FileType.image,
+      dialogTitle: 'Escolher foto da capa da música',
+    );
+    if (files.isEmpty) return;
+    final path = files.first.path;
+    if (path == null || path.isEmpty) return;
+    setState(() {
+      _selectedCoverPath = path;
+      _selectedCoverName = p.basename(path);
+    });
+  }
+
   Future<void> _publishTrack() async {
     final user = ref.read(authControllerProvider).user;
     if (user == null) return;
@@ -151,6 +169,20 @@ class _CreatorStudioScreenState extends ConsumerState<CreatorStudioScreen> {
         audioExt = p.extension(_selectedAudioPath!).replaceFirst('.', '');
       }
 
+      String? artworkBase64;
+      String? artworkExt;
+      if (_selectedCoverPath != null) {
+        final coverFile = File(_selectedCoverPath!);
+        final coverBytes = await coverFile.readAsBytes();
+        if (coverBytes.length > 4 * 1024 * 1024) {
+          _snack('Foto da capa maior que 4 MB. Escolha uma imagem menor.');
+          setState(() => _isUploading = false);
+          return;
+        }
+        artworkBase64 = base64Encode(coverBytes);
+        artworkExt = p.extension(_selectedCoverPath!).replaceFirst('.', '');
+      }
+
       final baseUrl = ref.read(backendUrlProvider);
       final resp = await http
           .post(
@@ -166,6 +198,9 @@ class _CreatorStudioScreenState extends ConsumerState<CreatorStudioScreen> {
               'audioExt': audioExt,
               'audioUrl': link,
               'artworkUrl': user.photoUrl,
+              'artworkBase64': artworkBase64,
+              'artworkExt': artworkExt,
+              'lyrics': _lyricsCtrl.text.trim(),
             }),
           )
           .timeout(const Duration(seconds: 45));
@@ -174,9 +209,12 @@ class _CreatorStudioScreenState extends ConsumerState<CreatorStudioScreen> {
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
         _titleCtrl.clear();
         _linkCtrl.clear();
+        _lyricsCtrl.clear();
         setState(() {
           _selectedAudioPath = null;
           _selectedAudioName = null;
+          _selectedCoverPath = null;
+          _selectedCoverName = null;
         });
         _snack('Música publicada! Já aparece no seu Perfil e em Buscar.');
         await _loadMyTracks();
@@ -341,6 +379,66 @@ class _CreatorStudioScreenState extends ConsumerState<CreatorStudioScreen> {
                     labelText: 'Ou cole o link do YouTube da sua música (opcional)',
                     hintText: 'https://youtu.be/...',
                     prefixIcon: Icon(Icons.link_rounded),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Capa da música (opcional)',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: themeState.preset.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (_selectedCoverPath != null &&
+                        File(_selectedCoverPath!).existsSync())
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.file(
+                          File(_selectedCoverPath!),
+                          width: 64,
+                          height: 64,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                    FilledButton.tonalIcon(
+                      onPressed: _isUploading ? null : _pickCoverImage,
+                      icon: const Icon(Icons.image_rounded, size: 18),
+                      label: Text(
+                        _selectedCoverName ?? 'Escolher foto da capa',
+                      ),
+                    ),
+                    if (_selectedCoverPath != null)
+                      IconButton(
+                        tooltip: 'Remover capa',
+                        onPressed: () => setState(() {
+                          _selectedCoverPath = null;
+                          _selectedCoverName = null;
+                        }),
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _lyricsCtrl,
+                  minLines: 4,
+                  maxLines: 8,
+                  decoration: const InputDecoration(
+                    labelText: 'Letra da música (opcional)',
+                    hintText:
+                        'Cole a letra aqui (texto normal ou sincronizada com [00:15] Linha...)',
+                    alignLabelWithHint: true,
+                    prefixIcon: Padding(
+                      padding: EdgeInsets.only(bottom: 56),
+                      child: Icon(Icons.lyrics_rounded),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 18),

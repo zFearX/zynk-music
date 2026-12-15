@@ -33,7 +33,7 @@ class ZynkDatabase {
 
     final db = await openDatabase(
       dbPath,
-      version: 5,
+      version: 6,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 3) {
           // Remove ALL fictional v1 demo tracks, demo playlists, and demo history
@@ -98,6 +98,30 @@ class ZynkDatabase {
           // accurate real-listening-time stats (minimum 15s played).
           await db.delete('play_events');
         }
+        if (oldVersion < 6) {
+          try {
+            await db.execute(
+              'ALTER TABLE playlists ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0',
+            );
+          } catch (_) {
+            // Column already exists
+          }
+          final existing = await db.query(
+            'playlists',
+            columns: ['id'],
+            orderBy: 'created_at DESC',
+          );
+          final batch = db.batch();
+          for (var i = 0; i < existing.length; i++) {
+            batch.update(
+              'playlists',
+              {'sort_order': i},
+              where: 'id = ?',
+              whereArgs: [existing[i]['id']],
+            );
+          }
+          await batch.commit(noResult: true);
+        }
       },
       onCreate: (db, version) async {
         await db.execute('''
@@ -123,7 +147,8 @@ class ZynkDatabase {
             description TEXT NOT NULL,
             cover_color INTEGER NOT NULL,
             cover_image_path TEXT,
-            created_at INTEGER NOT NULL
+            created_at INTEGER NOT NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0
           )
         ''');
 
@@ -206,9 +231,13 @@ class ZynkDatabase {
 
   Future<List<PlaylistModel>> getAllPlaylists() async {
     final db = await database;
-    final rows = await db.query('playlists', orderBy: 'created_at DESC');
+    final rows = await db.query(
+      'playlists',
+      orderBy: 'sort_order ASC, created_at DESC',
+    );
     final result = <PlaylistModel>[];
-    for (final row in rows) {
+    for (var i = 0; i < rows.length; i++) {
+      final row = rows[i];
       final id = row['id'] as String;
       final trackRows = await db.query(
         'playlist_tracks',
@@ -217,9 +246,24 @@ class ZynkDatabase {
         orderBy: 'position ASC',
       );
       final trackIds = trackRows.map((r) => r['track_id'] as String).toList();
-      result.add(PlaylistModel.fromDbMap(row, trackIds));
+      result.add(PlaylistModel.fromDbMap(row, trackIds, fallbackSortOrder: i));
     }
     return result;
+  }
+
+  Future<void> savePlaylistsOrder(List<PlaylistModel> playlists) async {
+    if (playlists.isEmpty) return;
+    final db = await database;
+    final batch = db.batch();
+    for (var i = 0; i < playlists.length; i++) {
+      batch.update(
+        'playlists',
+        {'sort_order': i},
+        where: 'id = ?',
+        whereArgs: [playlists[i].id],
+      );
+    }
+    await batch.commit(noResult: true);
   }
 
   Future<void> savePlaylist(PlaylistModel playlist) async {

@@ -396,98 +396,131 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         Card(
           child: Padding(
             padding: const EdgeInsets.all(20),
-            child: Row(
-              children: [
-                const ZynkLogo(size: 46, borderRadius: 13),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Zynk Music',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 16,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      versionAsync.when(
-                        loading: () => Text(
-                          'Versão $kCurrentAppVersion • Verificando atualizações...',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: themeState.preset.textSecondary,
-                          ),
-                        ),
-                        error: (_, _) => Text(
-                          'Versão $kCurrentAppVersion',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: themeState.preset.textSecondary,
-                          ),
-                        ),
-                        data: (info) {
-                          if (info != null && info.hasUpdate) {
-                            return Text(
-                              'Nova versão ${info.version} disponível! ${info.releaseNotes}',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                color: themeState.accent,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            );
-                          }
-                          return Text(
-                            'Versão $kCurrentAppVersion • Você está na versão mais recente',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: themeState.preset.textSecondary,
-                            ),
-                          );
-                        },
-                      ),
-                    ],
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final isCompact = constraints.maxWidth < 540;
+                final statusWidget = versionAsync.when(
+                  loading: () => Text(
+                    'Versão $kCurrentAppVersion • Verificando atualizações...',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: themeState.preset.textSecondary,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Builder(
-                  builder: (context) {
-                    final info = versionAsync.value;
+                  error: (_, _) => Text(
+                    'Versão $kCurrentAppVersion',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: themeState.preset.textSecondary,
+                    ),
+                  ),
+                  data: (info) {
                     if (info != null && info.hasUpdate) {
-                      return FilledButton.icon(
-                        onPressed: () =>
-                            showAppUpdateDialog(context, ref, info),
-                        icon: const Icon(Icons.system_update_alt_rounded,
-                            size: 18),
-                        label: Text('Ver novidades (v${info.version})'),
+                      return Text(
+                        'Versão $kCurrentAppVersion • Nova versão ${info.version} disponível!',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: themeState.accent,
+                          fontWeight: FontWeight.w600,
+                        ),
                       );
                     }
-                    return OutlinedButton.icon(
-                      onPressed: _isCheckingUpdate
-                          ? null
-                          : () async {
-                              setState(() => _isCheckingUpdate = true);
-                              ref.invalidate(appVersionProvider);
-                              await Future<void>.delayed(
-                                const Duration(milliseconds: 600),
-                              );
-                              if (mounted) {
-                                setState(() => _isCheckingUpdate = false);
-                              }
-                            },
-                      icon: _isCheckingUpdate
-                          ? const SizedBox(
-                              width: 15,
-                              height: 15,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.refresh_rounded, size: 18),
-                      label: const Text('Verificar atualizações'),
+                    return Text(
+                      'Versão $kCurrentAppVersion • Você está na versão mais recente',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: themeState.preset.textSecondary,
+                      ),
                     );
                   },
-                ),
-              ],
+                );
+
+                final info = versionAsync.value;
+                final Widget actionButton = (info != null && info.hasUpdate)
+                    ? FilledButton.icon(
+                        onPressed: () =>
+                            showAppUpdateDialog(context, ref, info),
+                        icon: const Icon(
+                          Icons.system_update_alt_rounded,
+                          size: 18,
+                        ),
+                        label: Text('Ver novidades (v${info.version})'),
+                      )
+                    : OutlinedButton.icon(
+                        onPressed: _isCheckingUpdate
+                            ? null
+                            : () async {
+                                setState(() => _isCheckingUpdate = true);
+                                ref.invalidate(appVersionProvider);
+                                await Future<void>.delayed(
+                                  const Duration(milliseconds: 600),
+                                );
+                                if (mounted) {
+                                  setState(() => _isCheckingUpdate = false);
+                                }
+                              },
+                        icon: _isCheckingUpdate
+                            ? const SizedBox(
+                                width: 15,
+                                height: 15,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.refresh_rounded, size: 18),
+                        label: const Text('Verificar atualizações'),
+                      );
+
+                final headerRow = Row(
+                  children: [
+                    const ZynkLogo(size: 46, borderRadius: 13),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Zynk Music',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 16,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          statusWidget,
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+
+                if (isCompact) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      headerRow,
+                      const SizedBox(height: 14),
+                      actionButton,
+                    ],
+                  );
+                }
+
+                return Row(
+                  children: [
+                    Expanded(child: headerRow),
+                    const SizedBox(width: 12),
+                    actionButton,
+                  ],
+                );
+              },
             ),
           ),
         ),
