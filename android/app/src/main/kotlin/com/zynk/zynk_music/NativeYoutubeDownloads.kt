@@ -14,18 +14,34 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 class NativeYoutubeDownloads(context: Context, messenger: BinaryMessenger) {
     private val app = context.applicationContext
     private val channel = MethodChannel(messenger, "zynk/downloads")
     private val main = Handler(Looper.getMainLooper())
-    private val worker = Executors.newSingleThreadExecutor()
     private val watchdog = Executors.newSingleThreadScheduledExecutor()
     private val canceller = Executors.newSingleThreadExecutor()
     private val diagnostics = DownloadDiagnostics(app)
     private val closed = AtomicBoolean(false)
-    private var active: Job? = null
-    private data class Job(val id: String, val cancelled: AtomicBoolean = AtomicBoolean(false))
+    @Volatile private var active: Job? = null
+    private data class Job(
+        val id: String,
+        val cancelled: AtomicBoolean = AtomicBoolean(false),
+        val readerFailure: AtomicReference<Throwable?> = AtomicReference(null)
+    )
+    private val readerGroup = DownloadThreadGroup(Thread.currentThread().threadGroup!!) { _, error ->
+        val job = active
+        if (job == null || closed.get()) false else {
+            job.readerFailure.compareAndSet(null, error)
+            diagnostics.failure(error)
+            cancel(job)
+            true
+        }
+    }
+    private val worker = Executors.newSingleThreadExecutor { action ->
+        Thread(readerGroup, action, "ZynkDownloadWorker")
+    }
     private var initialized = false
 
     init {
@@ -122,6 +138,7 @@ class NativeYoutubeDownloads(context: Context, messenger: BinaryMessenger) {
         downloadFailureBoundary({
             timeout = watchdog.schedule({ cancel(job) }, 4, TimeUnit.MINUTES)
             initialize()
+            job.readerFailure.get()?.let { throw it }
             if (job.cancelled.get()) throw YoutubeDL.CanceledException()
             check(directory.mkdirs()) { "Não foi possível criar a pasta temporária." }
             val request = YoutubeDLRequest("https://www.youtube.com/watch?v=$videoId")
@@ -158,7 +175,10 @@ class NativeYoutubeDownloads(context: Context, messenger: BinaryMessenger) {
                 downloadFailureBoundary({ if (!closed.get()) result.success(output.absolutePath) },
                     { error -> diagnostics.failure(error) })
             }
-        }, { error -> reportFailure(result, error, job.cancelled.get()) })
+        }, { error ->
+            val readerError = job.readerFailure.get()
+            reportFailure(result, readerError ?: error, job.cancelled.get() && readerError == null)
+        })
         downloadFailureBoundary({
             timeout?.cancel(false)
             if (!keepFile) directory.deleteRecursively()
