@@ -9,6 +9,12 @@ test('executes a real subprocess and reports a missing executable', async () => 
   await assert.rejects(runTool('zynk-nonexistent-tool-239984', []), error => error.status === 503);
 });
 
+test('reports source rate limits as retryable HTTP 429', async () => {
+  await assert.rejects(runTool(process.execPath, ['-e',
+    'console.error("HTTP Error 429: Too Many Requests"); process.exit(1)']),
+  error => error.status === 429 && /YouTube/.test(error.message));
+});
+
 test('reports tool readiness and caches repeated status checks', async t => {
   let calls = 0;
   const base = await serverFor(t, async (_, args) => {

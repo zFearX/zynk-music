@@ -45,6 +45,10 @@ export function runTool(command, args, signal) {
       else if (code === 0) resolve();
       else {
         console.warn('MP3 tool failed:', diagnostic);
+        if (/HTTP Error 429|Too Many Requests/i.test(diagnostic)) {
+          reject(Object.assign(new Error('O YouTube limitou as solicitações deste servidor. Tente novamente mais tarde.'), { status: 429 }));
+          return;
+        }
         reject(Object.assign(new Error('Não foi possível obter ou converter este áudio. Tente novamente.'), { status: 502 }));
       }
     });

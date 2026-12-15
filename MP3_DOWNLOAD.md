@@ -47,20 +47,20 @@ No celular use o endereço HTTPS do backend; `127.0.0.1` aponta para o próprio 
 
 Os testes de backend substituem a execução das ferramentas para verificar contrato HTTP, parâmetros, cancelamento, concorrência e limpeza. Eles não comprovam extração real no YouTube nem funcionamento do seletor em um dispositivo.
 
-## Validação nesta sessão
+## Validação
 
-- `node --test backend/mp3-download.test.mjs`: 7 testes passaram, incluindo execução real de subprocesso e diagnóstico de executável ausente.
-- `node --check` em `backend/server.mjs` e `backend/mp3-download.mjs`: passou.
-- Análise Dart dos três arquivos de implementação alterados e do novo teste: sem problemas. Foi necessário redirecionar `LOCALAPPDATA` para uma pasta temporária permitida para o cache do analisador.
-- Formatação dos novos arquivos Dart: passou.
-- `flutter test test/mp3_download_test.dart --no-pub`: 5 testes passaram após preparar um cache gravável em `C:\workspace\zynk-toolchain\flutter`. Os diretórios de SDK e artefatos originais são reutilizados por junctions para leitura; o SDK original não foi alterado. `APPDATA` e `LOCALAPPDATA` são redirecionados apenas nos processos de validação para `C:\Users\Victor\AppData\Local\Temp\zynk-validation`.
-- O build Windows copiado continha caminhos absolutos antigos. Foi preservado em `build/windows/x64-before-mp3` e foi iniciada uma geração limpa em `build/windows/x64`, reutilizando o arquivo libmpv existente após conferir seu MD5 esperado pelo plugin e os pacotes NuGet em cache.
-- Build Windows Release concluído com sucesso: `build/windows/x64/runner/Release/zynk_music.exe`. Foi necessário corrigir apenas no cache gerado o destino de instalação para a pasta do bundle, que havia sido inicializado como `C:/Program Files/zynk_music`.
-- Bundle Windows empacotado em `dist/zynk-music-mp3-windows.zip`. A tentativa de iniciar a nova versão não validou sua interface: o app instalado já estava aberto, e o runner possui uma guarda de instância única compartilhada entre as versões. O app instalado não foi encerrado.
-- Build Android iniciado, mas bloqueado no download do Gradle: `java.net.SocketException: Permission denied: connect`. Não foi gerado um APK novo.
-- Render conectado e workspace confirmado pelo usuário. Serviço identificado: `zynk-music`, runtime Node, branch `main`, diretório `backend/`, deploy automático por commit. Nenhuma configuração do serviço foi alterada.
-- `git ls-remote origin refs/heads/main`: falhou porque a conexão do terminal com `github.com:443` está indisponível. O conector GitHub foi conectado depois e confirmou acesso de escrita, permitindo preparar a publicação por essa via.
-- O primeiro envio de blob pelo conector GitHub foi rejeitado pela revisão automática: publicar código local no repositório público requer autorização explícita para esse destino. Nenhum commit, branch ou PR foi criado; o Render não foi alterado. Publicação aguardando essa autorização.
-- FFmpeg não está acessível pelo PATH desta sessão; o yt-dlp instalado também tem execução negada. A conversão real e o seletor nativo no Windows/Android permanecem sem validação. O Dockerfile foi escrito, mas não foi construído (Docker indisponível).
+- Windows Release compilado; bundle completo em `dist/zynk-music-mp3-windows.zip` (34 entradas, incluindo EXE, DLLs e assets).
+- Testes: 9 do backend passaram; 5 do cliente passaram; análise Dart dos arquivos alterados sem problemas.
+- Backend publicado em `https://zynk-music.onrender.com`. `GET /api/download/status` confirmou FFmpeg e yt-dlp disponíveis.
+- Conversão real no Render: WAV sintético de um segundo enviado ao endpoint; resposta HTTP 200, `audio/mpeg`, MP3 de 10.701 bytes com cabeçalho ID3. Arquivo salvo pelo navegador no PC.
+- Extração real do YouTube: a fonte respondeu HTTP 429 (Too Many Requests), confirmado no log do yt-dlp. Não há download de faixas YouTube validado neste servidor. O app apresenta o limite da fonte como erro e permite tentar novamente mais tarde.
+- A interface da nova versão Windows ainda não foi validada: a versão instalada já estava aberta, e as versões compartilham a guarda de instância única. O app instalado não foi encerrado.
+- O build Android local foi bloqueado na conexão para baixar o Gradle. Foi adicionado um workflow GitHub Actions para compilar e disponibilizar um APK de teste, sem criar releases automaticamente.
+- O projeto Android atualmente assina builds Release com chave de debug. O APK gerado em CI é para teste; para atualizar uma instalação existente, é necessário usar a mesma chave de assinatura dessa instalação.
+- Não foram alterados dados ou configuração do Supabase.
 
-Próximo teste: instalar/ativar as ferramentas no backend, executar os comandos de teste/build acima com acesso de escrita ao SDK e baixar uma faixa no Windows e em Android físico conforme a conferência manual.
+## Estado dos arquivos locais
+
+O cache original do SDK Flutter não permitia escrita. A validação usou `C:\workspace\zynk-toolchain\flutter` com cache próprio e junctions de leitura para os artefatos já instalados. O SDK original foi preservado. O build Windows copiado foi preservado em `build/windows/x64-before-mp3` antes da geração limpa.
+
+A publicação usa o conector GitHub: a conexão Git pelo terminal com `github.com:443` é bloqueada neste ambiente. Somente arquivos do recurso MP3 são publicados. No servidor principal, a integração é aplicada sobre a versão já pública, com apenas import, criação do handler e chamada da rota; outras alterações locais do usuário permanecem fora desses commits.
