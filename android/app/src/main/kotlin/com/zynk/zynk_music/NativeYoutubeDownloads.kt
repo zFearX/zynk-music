@@ -29,6 +29,7 @@ class NativeYoutubeDownloads(context: Context, messenger: BinaryMessenger) {
     private var initialized = false
 
     init {
+        diagnostics.installCrashRecorder()
         channel.setMethodCallHandler { call, result ->
             downloadFailureBoundary({
             when (call.method) {
@@ -133,6 +134,10 @@ class NativeYoutubeDownloads(context: Context, messenger: BinaryMessenger) {
             diagnostics.stage("extracting_audio")
             var converting = false
             YoutubeDL.execute(request, job.id, false) { progress, _, line ->
+                // This callback runs on the library's own reader thread, outside
+                // the download worker's failure boundary.
+                downloadFailureBoundary({
+                diagnostics.engineLine(line)
                 if (!converting && (line.startsWith("[ExtractAudio]") || line.startsWith("[ffmpeg]"))) {
                     converting = true
                     diagnostics.stage("converting_mp3")
@@ -142,6 +147,7 @@ class NativeYoutubeDownloads(context: Context, messenger: BinaryMessenger) {
                         if (!closed.get()) channel.invokeMethod("progress", mapOf("jobId" to job.id, "percent" to progress.coerceIn(0f, 100f)))
                     }, { error -> diagnostics.failure(error) })
                 }
+                }, { error -> diagnostics.failure(error) })
             }
             if (job.cancelled.get()) throw YoutubeDL.CanceledException()
             val output = File(directory, "audio.mp3")
