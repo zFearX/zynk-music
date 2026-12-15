@@ -53,6 +53,8 @@ test('serves exact converted bytes, fixed URL and cleans temporary directory', a
     if (args[0] === '-version') return;
     assert.equal(args.at(-1), 'https://www.youtube.com/watch?v=abcdefghijk');
     assert.ok(args.includes('--ignore-config'));
+    assert.equal(args[args.indexOf('--extractor-args') + 1], 'youtube:player_skip=webpage');
+    assert.equal(args[args.indexOf('--extractor-retries') + 1], '1');
     output = args[args.indexOf('--output') + 1].replace('%(ext)s', 'mp3');
     await writeFile(output, expected);
   });

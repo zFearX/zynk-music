@@ -106,7 +106,8 @@ export function createMp3DownloadHandler({ run = runTool } = {}) {
         // Check both executables before starting an expensive download.
         await run(ffmpeg, ['-version'], abort.signal);
         const args = ['--ignore-config', '--js-runtimes', `node:${process.execPath}`, '--no-playlist', '--no-progress',
-          '--no-cache-dir', '--socket-timeout', '20', '--retries', '2',
+          '--no-cache-dir', '--socket-timeout', '20', '--retries', '1', '--extractor-retries', '1',
+          '--sleep-requests', '1.5', '--extractor-args', 'youtube:player_skip=webpage',
           '--max-filesize', String(MAX_BYTES), '--match-filter', `duration <= ${MAX_SECONDS} & !is_live`,
           '-f', 'bestaudio/best', '-x', '--audio-format', 'mp3', '--audio-quality', '192K',
           '--output', path.join(directory, 'audio.%(ext)s')];
