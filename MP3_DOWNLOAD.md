@@ -66,3 +66,12 @@ Os testes de backend substituem a execução das ferramentas para verificar cont
 O cache original do SDK Flutter não permitia escrita. A validação usou `C:\workspace\zynk-toolchain\flutter` com cache próprio e junctions de leitura para os artefatos já instalados. O SDK original foi preservado. O build Windows copiado foi preservado em `build/windows/x64-before-mp3` antes da geração limpa.
 
 A publicação usa o conector GitHub: a conexão Git pelo terminal com `github.com:443` é bloqueada neste ambiente. Somente arquivos do recurso MP3 são publicados. No servidor principal, a integração é aplicada sobre a versão já pública, com apenas import, criação do handler e chamada da rota; outras alterações locais do usuário permanecem fora desses commits.
+
+## Pacotes gerados e última conferência
+
+- Windows: `dist/zynk-music-mp3-windows.zip`, compilado e com os arquivos necessários conferidos.
+- Android: `dist/zynk-music-mp3-android.apk`, compilado no GitHub Actions (run 49426152541, commit 9e06eb2b1b1bcc0898876a63176665c64253dded). O build e upload terminaram com sucesso. APK de 85.154.075 bytes; manifesto, assets Flutter, MainActivity e ZynkPlaybackService presentes.
+- ZIP Android conferido contra o SHA256 informado pelo GitHub: `80d5b4a72fae715394fbc77225a66398e2ae5eb893eade25a125c4fdd1000674`.
+- APK de teste: segue a configuração de assinatura de debug existente no projeto. Atualização de uma instalação existente exige a mesma chave da instalação.
+- Não houve teste em celular físico: o ADB não conseguiu iniciar nesta sessão. A interface nativa de download no Windows também permanece sem validação manual.
+- Backend ativo no Render: commit 74fec21474de0c29dfc7efeb51b10c2889acd182. Conversão real WAV→MP3 e salvamento pelo navegador verificados; extração YouTube recebeu HTTP 429 da fonte e permanece bloqueada nesse teste.
