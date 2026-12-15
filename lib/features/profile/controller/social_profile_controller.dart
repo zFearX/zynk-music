@@ -286,10 +286,15 @@ class SocialProfileController extends Notifier<SocialState> {
   Future<void> searchUsers(String query) async {
     final me = ref.read(authControllerProvider).user;
     if (me == null) return;
+    final clean = query.trim();
+    if (clean.length < 3) {
+      state = state.copyWith(searchResults: const [], isSearching: false);
+      return;
+    }
     state = state.copyWith(isSearching: true);
     try {
       final uri = Uri.parse('$_baseUrl/api/social/search').replace(
-        queryParameters: {'q': query.trim(), 'viewerId': me.id},
+        queryParameters: {'q': clean, 'viewerId': me.id},
       );
       final resp = await http.get(uri).timeout(const Duration(seconds: 12));
       if (resp.statusCode == 200) {
@@ -303,6 +308,10 @@ class SocialProfileController extends Notifier<SocialState> {
       }
     } catch (_) {}
     state = state.copyWith(isSearching: false);
+  }
+
+  void clearSearch() {
+    state = state.copyWith(searchResults: const [], isSearching: false);
   }
 
   Future<void> toggleFollow(String targetUserId) async {

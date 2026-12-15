@@ -1,4 +1,8 @@
+import 'dart:convert';
+import 'dart:io' show Platform;
+
 import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -19,6 +23,71 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _isCheckingUpdate = false;
+  bool _isSendingFeedback = false;
+  String _feedbackCategory = 'Sugestão';
+  final _feedbackCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _feedbackCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submitFeedback() async {
+    final msg = _feedbackCtrl.text.trim();
+    if (msg.length < 3) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Escreva uma mensagem um pouco maior para enviar.'),
+        ),
+      );
+      return;
+    }
+    setState(() => _isSendingFeedback = true);
+    try {
+      final baseUrl = ref.read(backendUrlProvider);
+      final user = ref.read(authControllerProvider).user;
+      final platform = Platform.isAndroid
+          ? 'Android'
+          : (Platform.isWindows ? 'Windows' : Platform.operatingSystem);
+      final resp = await http
+          .post(
+            Uri.parse('$baseUrl/api/feedback'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'userId': user?.id,
+              'userName': user?.displayName ?? 'Anônimo',
+              'category': _feedbackCategory,
+              'message': msg,
+              'platform': platform,
+              'appVersion': kCurrentAppVersion,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        _feedbackCtrl.clear();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Feedback enviado para o criador do Zynk Music! Obrigado!'),
+            ),
+          );
+        }
+      } else {
+        throw Exception('Erro ao enviar (HTTP ${resp.statusCode})');
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Não foi possível enviar agora. Tente novamente.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSendingFeedback = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -252,7 +321,75 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
         const SizedBox(height: 24),
 
-        // 4. About & App Updates (for continuous updates & maintenance)
+        // 4. Feedback to App Creator (subtle, right above About & Updates)
+        Text(
+          'Feedback ao Criador',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Achou um bug, uma música errada ou tem alguma ideia nova? Envie direto para o criador do Zynk Music:',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: themeState.preset.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final cat in const [
+                      'Sugestão',
+                      'Bug / Erro',
+                      'Música Errada',
+                      'Elogio',
+                    ])
+                      ChoiceChip(
+                        label: Text(cat),
+                        selected: _feedbackCategory == cat,
+                        onSelected: (_) =>
+                            setState(() => _feedbackCategory = cat),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _feedbackCtrl,
+                  maxLines: 3,
+                  maxLength: 500,
+                  decoration: const InputDecoration(
+                    hintText: 'Conte o que podemos melhorar ou qual música deu problema...',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton.icon(
+                    onPressed: _isSendingFeedback ? null : _submitFeedback,
+                    icon: _isSendingFeedback
+                        ? const SizedBox(
+                            width: 15,
+                            height: 15,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.send_rounded, size: 17),
+                    label: const Text('Enviar feedback'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 24),
+
+        // 5. About & App Updates (for continuous updates & maintenance)
         Text('Sobre & Atualizações',
             style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 12),

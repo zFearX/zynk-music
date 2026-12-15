@@ -120,18 +120,16 @@ class PlaylistContextMenuRegion extends ConsumerWidget {
         switch (choice) {
           case 'play':
             if (tracks.isNotEmpty) {
-              ref.read(playerControllerProvider.notifier).playTrack(
-                    tracks.first,
-                    contextQueue: tracks,
-                  );
+              ref
+                  .read(playerControllerProvider.notifier)
+                  .playTrack(tracks.first, contextQueue: tracks);
             }
           case 'shuffle':
             if (tracks.isNotEmpty) {
               final shuffled = [...tracks]..shuffle();
-              ref.read(playerControllerProvider.notifier).playTrack(
-                    shuffled.first,
-                    contextQueue: shuffled,
-                  );
+              ref
+                  .read(playerControllerProvider.notifier)
+                  .playTrack(shuffled.first, contextQueue: shuffled);
             }
           case 'open':
             context.go('/library?playlist=${playlist.id}');
@@ -242,11 +240,12 @@ Future<void> showTrackContextMenu(
     case 'download_mp3':
       await showMp3DownloadDialog(context, ref, track);
     case 'play':
-      await ref.read(libraryControllerProvider.notifier).saveTrackToLibrary(track);
-      await ref.read(playerControllerProvider.notifier).playTrack(
-            track,
-            contextQueue: contextQueue,
-          );
+      await ref
+          .read(libraryControllerProvider.notifier)
+          .saveTrackToLibrary(track);
+      await ref
+          .read(playerControllerProvider.notifier)
+          .playTrack(track, contextQueue: contextQueue);
     case 'play_next':
       ref.read(playerControllerProvider.notifier).playNext(track);
       if (context.mounted) {
@@ -271,7 +270,9 @@ Future<void> showTrackContextMenu(
         );
       }
     case 'like':
-      await ref.read(libraryControllerProvider.notifier).saveTrackToLibrary(track);
+      await ref
+          .read(libraryControllerProvider.notifier)
+          .saveTrackToLibrary(track);
       await ref.read(libraryControllerProvider.notifier).toggleLike(track.id);
       ref
           .read(playerControllerProvider.notifier)
@@ -279,17 +280,16 @@ Future<void> showTrackContextMenu(
     case 'playlist':
       await showAddToPlaylistDialog(context, ref, track);
     case 'artist':
-      context.push(
-        '/artist?name=${Uri.encodeQueryComponent(track.artist)}',
-      );
+      context.push('/artist?name=${Uri.encodeQueryComponent(track.artist)}');
     case 'lyrics':
-      await ref.read(libraryControllerProvider.notifier).saveTrackToLibrary(track);
+      await ref
+          .read(libraryControllerProvider.notifier)
+          .saveTrackToLibrary(track);
       final current = ref.read(playerControllerProvider).currentTrack;
       if (current?.id != track.id) {
-        await ref.read(playerControllerProvider.notifier).playTrack(
-              track,
-              contextQueue: contextQueue,
-            );
+        await ref
+            .read(playerControllerProvider.notifier)
+            .playTrack(track, contextQueue: contextQueue);
       }
       if (!ref.read(playerControllerProvider).showLyricsPanel) {
         ref.read(playerControllerProvider.notifier).toggleLyricsPanel();
@@ -393,10 +393,9 @@ Future<void> showTrackActionSheet(
                 title: const Text('Tocar agora'),
                 onTap: () {
                   Navigator.pop(ctx);
-                  ref.read(playerControllerProvider.notifier).playTrack(
-                        track,
-                        contextQueue: contextQueue,
-                      );
+                  ref
+                      .read(playerControllerProvider.notifier)
+                      .playTrack(track, contextQueue: contextQueue);
                 },
               ),
               ListTile(
@@ -575,11 +574,7 @@ Future<void> showAddToPlaylistDialog(
           FilledButton.icon(
             onPressed: () async {
               Navigator.pop(ctx);
-              await showCreatePlaylistDialog(
-                context,
-                ref,
-                initialTrack: track,
-              );
+              await showCreatePlaylistDialog(context, ref, initialTrack: track);
             },
             icon: const Icon(Icons.add_rounded, size: 18),
             label: const Text('Nova Playlist'),
@@ -642,11 +637,14 @@ Future<void> showCreatePlaylistDialog(
                     .read(libraryControllerProvider.notifier)
                     .saveTrackToLibrary(initialTrack);
               }
-              await ref.read(libraryControllerProvider.notifier).createPlaylist(
+              await ref
+                  .read(libraryControllerProvider.notifier)
+                  .createPlaylist(
                     name: name,
                     description: descCtrl.text,
-                    initialTrackIds:
-                        initialTrack != null ? [initialTrack.id] : const [],
+                    initialTrackIds: initialTrack != null
+                        ? [initialTrack.id]
+                        : const [],
                   );
               if (ctx.mounted) Navigator.pop(ctx);
             },

@@ -166,6 +166,212 @@ function serializeSocialSummary(u, viewerId = '') {
 
 loadSocialStore();
 
+async function loadSocialFromSupabase() {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return;
+  try {
+    const headers = {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+    };
+    const [pResp, fResp] = await Promise.all([
+      fetch(`${SUPABASE_URL}/rest/v1/zynk_social_profiles?select=*`, { headers }),
+      fetch(`${SUPABASE_URL}/rest/v1/zynk_social_follows?select=*`, { headers }),
+    ]);
+    if (pResp.ok) {
+      const rows = await pResp.json();
+      if (Array.isArray(rows)) {
+        for (const r of rows) {
+          if (!r?.user_id) continue;
+          socialUsers.set(r.user_id, {
+            id: r.user_id,
+            displayName: r.display_name || 'Ouvinte',
+            photoUrl: r.photo_url || null,
+            publicPlaylists: Array.isArray(r.public_playlists_json)
+              ? r.public_playlists_json
+              : [],
+            topArtists: Array.isArray(r.top_artists_json)
+              ? r.top_artists_json
+              : [],
+            updatedAt: r.updated_at || null,
+          });
+        }
+      }
+    }
+    if (fResp.ok) {
+      const rows = await fResp.json();
+      if (Array.isArray(rows)) {
+        for (const r of rows) {
+          if (!r?.follower_id || !r?.target_id) continue;
+          if (!socialFollowing.has(r.follower_id)) {
+            socialFollowing.set(r.follower_id, new Set());
+          }
+          socialFollowing.get(r.follower_id).add(r.target_id);
+        }
+      }
+    }
+  } catch (_) {}
+}
+
+async function upsertSocialProfileSupabase(record) {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return;
+  try {
+    await fetch(
+      `${SUPABASE_URL}/rest/v1/zynk_social_profiles?on_conflict=user_id`,
+      {
+        method: 'POST',
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates',
+        },
+        body: JSON.stringify({
+          user_id: record.id,
+          display_name: record.displayName,
+          photo_url: record.photoUrl,
+          public_playlists_json: record.publicPlaylists || [],
+          top_artists_json: record.topArtists || [],
+          updated_at: record.updatedAt || new Date().toISOString(),
+        }),
+      },
+    );
+  } catch (_) {}
+}
+
+async function syncSocialFollowSupabase(followerId, targetId, isFollowing) {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return;
+  try {
+    const headers = {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+      'Content-Type': 'application/json',
+    };
+    if (isFollowing) {
+      await fetch(
+        `${SUPABASE_URL}/rest/v1/zynk_social_follows?on_conflict=follower_id,target_id`,
+        {
+          method: 'POST',
+          headers: { ...headers, Prefer: 'resolution=merge-duplicates' },
+          body: JSON.stringify({
+            follower_id: followerId,
+            target_id: targetId,
+          }),
+        },
+      );
+    } else {
+      const delUrl = new URL(`${SUPABASE_URL}/rest/v1/zynk_social_follows`);
+      delUrl.searchParams.set('follower_id', `eq.${followerId}`);
+      delUrl.searchParams.set('target_id', `eq.${targetId}`);
+      await fetch(delUrl, { method: 'DELETE', headers });
+    }
+  } catch (_) {}
+}
+
+let socialSupabaseLoaded = false;
+let socialSupabaseLoadPromise = null;
+
+async function ensureSocialLoaded() {
+  if (socialSupabaseLoaded || !SUPABASE_URL || !SUPABASE_ANON_KEY) return;
+  if (!socialSupabaseLoadPromise) {
+    socialSupabaseLoadPromise = loadSocialFromSupabase()
+      .then(() => {
+        socialSupabaseLoaded = true;
+      })
+      .catch(() => {})
+      .finally(() => {
+        socialSupabaseLoadPromise = null;
+      });
+  }
+  await socialSupabaseLoadPromise;
+}
+
+ensureSocialLoaded();
+
+// --- INDEPENDENT CREATORS MUSIC PLATFORM (SUPABASE TABLE + STORAGE) ---
+const creatorTracks = new Map(); // trackId -> { id, creatorId, creatorName, creatorPhotoUrl, title, genre, source, sourceUri, artworkUrl, durationMs, createdAt }
+let creatorsLoaded = false;
+let creatorsLoadPromise = null;
+
+function extractYouTubeVideoIdFromUrl(raw = '') {
+  const s = String(raw || '').trim();
+  if (/^[a-zA-Z0-9_-]{11}$/.test(s)) return s;
+  try {
+    const u = new URL(s);
+    if (u.hostname.includes('youtu.be')) {
+      const id = u.pathname.replace(/^\/+/, '').split('/')[0];
+      if (id && id.length >= 10) return id;
+    }
+    const v = u.searchParams.get('v');
+    if (v && v.length >= 10) return v;
+    const m = u.pathname.match(/\/(?:shorts|embed)\/([a-zA-Z0-9_-]{10,})/);
+    if (m) return m[1];
+  } catch (_) {}
+  return null;
+}
+
+function mapCreatorTrackToZynkTrack(row) {
+  return {
+    id: row.id,
+    title: row.title,
+    artist: row.creatorName,
+    album: `Criador Zynk • ${row.genre || 'Independente'}`,
+    durationMs: Number(row.durationMs || 180000),
+    source: row.source || 'catalog',
+    sourceUri: row.sourceUri,
+    artworkUrl: row.artworkUrl || row.creatorPhotoUrl || null,
+    accentColorValue: 0xFF22D3EE,
+    creatorId: row.creatorId,
+    genre: row.genre || 'Independente',
+    createdAt: row.createdAt || null,
+  };
+}
+
+async function ensureCreatorsLoaded() {
+  if (creatorsLoaded || !SUPABASE_URL || !SUPABASE_ANON_KEY) return;
+  if (!creatorsLoadPromise) {
+    creatorsLoadPromise = (async () => {
+      try {
+        const resp = await fetch(
+          `${SUPABASE_URL}/rest/v1/zynk_creator_tracks?select=*&order=created_at.desc&limit=500`,
+          {
+            headers: {
+              apikey: SUPABASE_ANON_KEY,
+              Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+            },
+          },
+        );
+        if (resp.ok) {
+          const rows = await resp.json();
+          if (Array.isArray(rows)) {
+            for (const r of rows) {
+              if (!r?.id) continue;
+              creatorTracks.set(r.id, {
+                id: r.id,
+                creatorId: r.creator_id,
+                creatorName: r.creator_name,
+                creatorPhotoUrl: r.creator_photo_url || null,
+                title: r.title,
+                genre: r.genre || 'Independente',
+                source: r.source || 'catalog',
+                sourceUri: r.source_uri,
+                artworkUrl: r.artwork_url || null,
+                durationMs: Number(r.duration_ms || 180000),
+                createdAt: r.created_at || null,
+              });
+            }
+          }
+        }
+        creatorsLoaded = true;
+      } catch (_) {}
+    })().finally(() => {
+      creatorsLoadPromise = null;
+    });
+  }
+  await creatorsLoadPromise;
+}
+
+ensureCreatorsLoaded();
+
 function decodeHtmlEntities(str = '') {
   return str
     .replace(/&amp;/g, '&')
@@ -822,17 +1028,35 @@ async function resolveYouTubeCandidates(title, artist, album = '', durationMs = 
   );
   const artistTokens = primaryArtistNorm.split(' ').filter((w) => w.length >= 2);
 
+  const matchWord = (paddedText, word) =>
+    word.length <= 4
+      ? paddedText.includes(` ${word} `)
+      : paddedText.includes(word);
+
   const filterTitleMatched = (list) =>
     list.filter((t) => {
       const vTitle = normalizeText(t.title);
       if (!vTitle) return false;
-      if (normCleanTitle && vTitle.includes(normCleanTitle)) return true;
-      if (normTitle && vTitle.includes(normTitle)) return true;
+      const paddedV = ` ${vTitle} `;
+      if (normCleanTitle) {
+        if (normCleanTitle.length <= 6) {
+          if (paddedV.includes(` ${normCleanTitle} `)) return true;
+        } else if (vTitle.includes(normCleanTitle)) {
+          return true;
+        }
+      }
+      if (normTitle) {
+        if (normTitle.length <= 6) {
+          if (paddedV.includes(` ${normTitle} `)) return true;
+        } else if (vTitle.includes(normTitle)) {
+          return true;
+        }
+      }
       if (titleWords.length === 0) return false;
-      const allMatched = titleWords.filter((w) => vTitle.includes(w)).length;
+      const allMatched = titleWords.filter((w) => matchWord(paddedV, w)).length;
       if (distinctiveTitleWords.length > 0) {
         const distMatched = distinctiveTitleWords.filter((w) =>
-          vTitle.includes(w),
+          matchWord(paddedV, w),
         ).length;
         if (distMatched / distinctiveTitleWords.length < 0.8) return false;
       }
@@ -869,7 +1093,11 @@ async function resolveYouTubeCandidates(title, artist, album = '', durationMs = 
     'cover',
     'remix',
     'slowed',
+    'slowed down',
     'reverb',
+    'reverbed',
+    'pitched',
+    'daycore',
     'sped up',
     'spedup',
     'speed up',
@@ -885,6 +1113,20 @@ async function resolveYouTubeCandidates(title, artist, album = '', durationMs = 
     'bass boost',
     'mega funk',
     'megafunk',
+    'mtg',
+    'mtgv',
+    'phonk',
+    'bossa nova',
+    'acustico',
+    'acustica',
+    'acoustic',
+    'versao funk',
+    'versao piseiro',
+    'versao arrocha',
+    'versao forro',
+    'versao pagode',
+    'versao rock',
+    'reggae version',
     'mashup',
     'nightcore',
     'chipmunk',
@@ -995,10 +1237,24 @@ async function resolveYouTubeCandidates(title, artist, album = '', durationMs = 
   const pool =
     artistMatchedPool.length > 0 ? artistMatchedPool : postSequelPool;
 
+  const paddedNormArtist = ` ${normArtist} `;
+  const reqHasSlashOrPlus = title.includes('/') || title.includes('+');
+
   const scored = pool.map((t, index) => {
     const vTitle = normalizeText(t.title);
     const vChannel = normalizeText(t.artist);
     let score = 10 - index;
+
+    // Penalize multi-song medleys/pot-pourris ("Música A / Música B" or "A + B")
+    // when the user requested a single song!
+    if (
+      !reqHasSlashOrPlus &&
+      /\s[\/+]\s/.test(t.title || '') &&
+      durationMs > 30000 &&
+      t.durationMs > durationMs + 35000
+    ) {
+      score -= 45;
+    }
 
     // Real popularity signal prevents low-view fake/troll reuploads (e.g. wrong
     // song uploaded with a popular title) from beating official millions-view uploads!
@@ -1105,7 +1361,8 @@ async function resolveYouTubeCandidates(title, artist, album = '', durationMs = 
     for (const mod of unwantedModifiers) {
       if (
         paddedVTitle.includes(` ${mod} `) &&
-        !paddedNormTitle.includes(` ${mod} `)
+        !paddedNormTitle.includes(` ${mod} `) &&
+        !paddedNormArtist.includes(` ${mod} `)
       ) {
         score -= 48;
       }
@@ -2409,6 +2666,7 @@ const server = http.createServer(async (req, res) => {
 
     // --- SOCIAL PROFILES, FOLLOWERS & FRIEND DISCOVERY ---
     if (url.pathname === '/api/social/register' && req.method === 'POST') {
+      await ensureSocialLoaded();
       const body = await readJsonBody(req);
       const id = String(body.id || '').trim();
       if (!id) {
@@ -2440,27 +2698,58 @@ const server = http.createServer(async (req, res) => {
       };
       socialUsers.set(id, record);
       scheduleSaveSocialStore();
+      await upsertSocialProfileSupabase(record);
       sendJson(res, 200, { ok: true, profile: serializeSocialSummary(record, id) });
       return;
     }
 
     if (url.pathname === '/api/social/search' && req.method === 'GET') {
+      await ensureSocialLoaded();
       const q = normalizeText(url.searchParams.get('q') || '');
       const viewerId = (url.searchParams.get('viewerId') || '').trim();
+
+      // Only return friends when the user explicitly searches by full or
+      // near-complete name (never dump all users on empty query!).
+      if (q.length < 3) {
+        sendJson(res, 200, { users: [] });
+        return;
+      }
+
       const all = [...socialUsers.values()].filter((u) => u.id !== viewerId);
-      const matched = q
-        ? all.filter((u) => normalizeText(u.displayName || '').includes(q))
-        : all;
-      matched.sort((a, b) =>
-        String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')),
-      );
+      const matched = all.filter((u) => {
+        const name = normalizeText(u.displayName || '');
+        if (!name) return false;
+        if (name === q) return true;
+        if (
+          name.startsWith(q) &&
+          q.length >= Math.max(3, Math.ceil(name.length * 0.6))
+        ) {
+          return true;
+        }
+        const words = name.split(' ').filter((w) => w.length >= 3);
+        if (words.some((w) => w === q)) return true;
+        if (
+          name.includes(q) &&
+          q.length >= Math.max(4, Math.ceil(name.length * 0.65))
+        ) {
+          return true;
+        }
+        return false;
+      });
+      matched.sort((a, b) => {
+        const aExact = normalizeText(a.displayName || '') === q ? 1 : 0;
+        const bExact = normalizeText(b.displayName || '') === q ? 1 : 0;
+        if (aExact !== bExact) return bExact - aExact;
+        return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+      });
       sendJson(res, 200, {
-        users: matched.slice(0, 30).map((u) => serializeSocialSummary(u, viewerId)),
+        users: matched.slice(0, 20).map((u) => serializeSocialSummary(u, viewerId)),
       });
       return;
     }
 
     if (url.pathname.startsWith('/api/social/profile/') && req.method === 'GET') {
+      await ensureSocialLoaded();
       const targetId = decodeURIComponent(
         url.pathname.replace('/api/social/profile/', '').trim(),
       );
@@ -2475,14 +2764,24 @@ const server = http.createServer(async (req, res) => {
       const followerIds = getFollowersOf(targetId);
       const followingIds = [...(socialFollowing.get(targetId) || new Set())];
 
-      const followers = followerIds
-        .map((fid) => socialUsers.get(fid))
-        .filter(Boolean)
-        .map((u) => serializeSocialSummary(u, viewerId));
-      const following = followingIds
-        .map((fid) => socialUsers.get(fid))
-        .filter(Boolean)
-        .map((u) => serializeSocialSummary(u, viewerId));
+      const followers = followerIds.map((fid) => {
+        const u = socialUsers.get(fid) || {
+          id: fid,
+          displayName: 'Ouvinte Zynk',
+          photoUrl: null,
+          publicPlaylists: [],
+        };
+        return serializeSocialSummary(u, viewerId);
+      });
+      const following = followingIds.map((fid) => {
+        const u = socialUsers.get(fid) || {
+          id: fid,
+          displayName: 'Ouvinte Zynk',
+          photoUrl: null,
+          publicPlaylists: [],
+        };
+        return serializeSocialSummary(u, viewerId);
+      });
 
       sendJson(res, 200, {
         ...serializeSocialSummary(target, viewerId),
@@ -2495,6 +2794,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.pathname === '/api/social/follow' && req.method === 'POST') {
+      await ensureSocialLoaded();
       const body = await readJsonBody(req);
       const followerId = String(body.followerId || '').trim();
       const targetId = String(body.targetId || '').trim();
@@ -2514,6 +2814,7 @@ const server = http.createServer(async (req, res) => {
         set.delete(targetId);
       }
       scheduleSaveSocialStore();
+      await syncSocialFollowSupabase(followerId, targetId, set.has(targetId));
 
       const target = socialUsers.get(targetId) || { id: targetId };
       sendJson(res, 200, {
@@ -2523,6 +2824,260 @@ const server = http.createServer(async (req, res) => {
         followingCount: (socialFollowing.get(targetId) || new Set()).size,
         target: serializeSocialSummary(target, followerId),
       });
+      return;
+    }
+
+    // --- USER FEEDBACK TO APP CREATOR (SAVED IN SUPABASE) ---
+    if (url.pathname === '/api/feedback' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const message = String(body.message || '').trim();
+      if (message.length < 3) {
+        sendJson(res, 400, { error: 'Escreva uma mensagem com pelo menos 3 caracteres.' });
+        return;
+      }
+      const record = {
+        user_id: String(body.userId || '').trim() || null,
+        user_name: String(body.userName || 'Anônimo').trim().slice(0, 80) || 'Anônimo',
+        category: String(body.category || 'Sugestão').trim().slice(0, 40) || 'Sugestão',
+        message: message.slice(0, 2000),
+        platform: String(body.platform || 'unknown').trim().slice(0, 30),
+        app_version: String(body.appVersion || APP_LATEST_VERSION).trim().slice(0, 24),
+      };
+
+      if (SUPABASE_URL && SUPABASE_ANON_KEY) {
+        try {
+          const resp = await fetch(`${SUPABASE_URL}/rest/v1/zynk_feedback`, {
+            method: 'POST',
+            headers: {
+              apikey: SUPABASE_ANON_KEY,
+              Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(record),
+          });
+          if (!resp.ok) {
+            const txt = await resp.text().catch(() => '');
+            sendJson(res, 502, { error: `Falha ao salvar feedback: ${txt || resp.status}` });
+            return;
+          }
+        } catch (_) {
+          sendJson(res, 502, { error: 'Falha de conexão ao salvar feedback.' });
+          return;
+        }
+      } else {
+        try {
+          const fbFile = path.join(__dirname, 'feedback.json');
+          const arr = fs.existsSync(fbFile)
+            ? JSON.parse(fs.readFileSync(fbFile, 'utf8'))
+            : [];
+          arr.push({ ...record, created_at: new Date().toISOString() });
+          fs.writeFileSync(fbFile, JSON.stringify(arr.slice(-500), null, 2), 'utf8');
+        } catch (_) {}
+      }
+
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    // --- CREATOR STUDIO: POST / LIST / DELETE ORIGINAL MUSIC ---
+    if (url.pathname === '/api/creators/tracks' && req.method === 'GET') {
+      await ensureCreatorsLoaded();
+      const creatorId = (url.searchParams.get('creatorId') || '').trim();
+      const q = normalizeText(url.searchParams.get('q') || '');
+      let list = [...creatorTracks.values()];
+      if (creatorId) {
+        list = list.filter((t) => t.creatorId === creatorId);
+      }
+      if (q) {
+        list = list.filter(
+          (t) =>
+            normalizeText(t.title).includes(q) ||
+            normalizeText(t.creatorName).includes(q) ||
+            normalizeText(t.genre).includes(q),
+        );
+      }
+      list.sort((a, b) =>
+        String(b.createdAt || '').localeCompare(String(a.createdAt || '')),
+      );
+      sendJson(res, 200, {
+        tracks: list.map(mapCreatorTrackToZynkTrack),
+      });
+      return;
+    }
+
+    if (url.pathname === '/api/creators/tracks' && req.method === 'POST') {
+      await ensureCreatorsLoaded();
+      const body = await readJsonBody(req);
+      const creatorId = String(body.creatorId || '').trim();
+      const creatorName = String(body.creatorName || '').trim();
+      const title = String(body.title || '').trim();
+      const genre = String(body.genre || 'Independente').trim() || 'Independente';
+      const creatorPhotoUrl = body.creatorPhotoUrl
+        ? String(body.creatorPhotoUrl).trim()
+        : null;
+      const artworkUrl = body.artworkUrl ? String(body.artworkUrl).trim() : null;
+      const durationMs = Math.max(30000, Number(body.durationMs || 180000));
+
+      if (!creatorId || !creatorName || !title) {
+        sendJson(res, 400, {
+          error: 'Informe o nome do criador e o título da música.',
+        });
+        return;
+      }
+
+      const id = `creator_${crypto.randomBytes(6).toString('hex')}`;
+      let source = 'catalog';
+      let sourceUri = '';
+
+      const audioBase64 = String(body.audioBase64 || '').trim();
+      const audioExt = String(body.audioExt || 'mp3')
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '') || 'mp3';
+      const rawUrl = String(body.audioUrl || '').trim();
+
+      if (audioBase64) {
+        if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+          sendJson(res, 503, {
+            error: 'Configure o Supabase no servidor para enviar arquivos de áudio.',
+          });
+          return;
+        }
+        const buf = Buffer.from(audioBase64, 'base64');
+        if (buf.length > 14 * 1024 * 1024) {
+          sendJson(res, 413, {
+            error: 'Arquivo muito grande. Limite máximo: 14 MB.',
+          });
+          return;
+        }
+        const mime =
+          audioExt === 'wav'
+            ? 'audio/wav'
+            : (audioExt === 'm4a' ? 'audio/mp4' : 'audio/mpeg');
+        const objectPath = `${creatorId.replace(/[^a-zA-Z0-9_-]/g, '_')}/${id}.${audioExt}`;
+        const upResp = await fetch(
+          `${SUPABASE_URL}/storage/v1/object/zynk-creator-audio/${objectPath}`,
+          {
+            method: 'POST',
+            headers: {
+              apikey: SUPABASE_ANON_KEY,
+              Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+              'Content-Type': mime,
+              'x-upsert': 'true',
+            },
+            body: buf,
+          },
+        );
+        if (!upResp.ok) {
+          const txt = await upResp.text().catch(() => '');
+          sendJson(res, 502, {
+            error: `Falha ao enviar áudio pro Storage: ${txt || upResp.status}`,
+          });
+          return;
+        }
+        source = 'catalog';
+        sourceUri = `${SUPABASE_URL}/storage/v1/object/public/zynk-creator-audio/${objectPath}`;
+      } else if (rawUrl) {
+        const ytId = extractYouTubeVideoIdFromUrl(rawUrl);
+        if (ytId) {
+          source = 'youtube';
+          sourceUri = `youtube:video:${ytId}`;
+        } else if (rawUrl.startsWith('https://') || rawUrl.startsWith('http://')) {
+          source = 'catalog';
+          sourceUri = rawUrl;
+        } else {
+          sendJson(res, 400, {
+            error: 'Envie um arquivo de áudio (MP3/M4A/WAV) ou um link válido do YouTube.',
+          });
+          return;
+        }
+      } else {
+        sendJson(res, 400, {
+          error: 'Selecione um arquivo de áudio (MP3/M4A/WAV) ou cole o link da música.',
+        });
+        return;
+      }
+
+      const record = {
+        id,
+        creatorId,
+        creatorName,
+        creatorPhotoUrl,
+        title,
+        genre,
+        source,
+        sourceUri,
+        artworkUrl: artworkUrl || creatorPhotoUrl,
+        durationMs,
+        createdAt: new Date().toISOString(),
+      };
+
+      if (SUPABASE_URL && SUPABASE_ANON_KEY) {
+        const dbResp = await fetch(
+          `${SUPABASE_URL}/rest/v1/zynk_creator_tracks`,
+          {
+            method: 'POST',
+            headers: {
+              apikey: SUPABASE_ANON_KEY,
+              Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              id: record.id,
+              creator_id: record.creatorId,
+              creator_name: record.creatorName,
+              creator_photo_url: record.creatorPhotoUrl,
+              title: record.title,
+              genre: record.genre,
+              source: record.source,
+              source_uri: record.sourceUri,
+              artwork_url: record.artworkUrl,
+              duration_ms: record.durationMs,
+              created_at: record.createdAt,
+            }),
+          },
+        );
+        if (!dbResp.ok) {
+          const txt = await dbResp.text().catch(() => '');
+          sendJson(res, 502, {
+            error: `Falha ao salvar música no Supabase: ${txt || dbResp.status}`,
+          });
+          return;
+        }
+      }
+
+      creatorTracks.set(record.id, record);
+      searchCache.clear();
+      sendJson(res, 200, { ok: true, track: mapCreatorTrackToZynkTrack(record) });
+      return;
+    }
+
+    if (url.pathname.startsWith('/api/creators/tracks/') && req.method === 'DELETE') {
+      await ensureCreatorsLoaded();
+      const id = decodeURIComponent(
+        url.pathname.replace('/api/creators/tracks/', '').trim(),
+      );
+      const creatorId = (url.searchParams.get('creatorId') || '').trim();
+      const existing = creatorTracks.get(id);
+      if (existing && creatorId && existing.creatorId !== creatorId) {
+        sendJson(res, 403, { error: 'Você só pode remover suas próprias músicas.' });
+        return;
+      }
+      creatorTracks.delete(id);
+      searchCache.clear();
+      if (SUPABASE_URL && SUPABASE_ANON_KEY) {
+        try {
+          const delUrl = new URL(`${SUPABASE_URL}/rest/v1/zynk_creator_tracks`);
+          delUrl.searchParams.set('id', `eq.${id}`);
+          await fetch(delUrl, {
+            method: 'DELETE',
+            headers: {
+              apikey: SUPABASE_ANON_KEY,
+              Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+            },
+          });
+        } catch (_) {}
+      }
+      sendJson(res, 200, { ok: true });
       return;
     }
 
@@ -2919,6 +3474,40 @@ const server = http.createServer(async (req, res) => {
       let topArtist = null;
       let topArtistTracks = [];
       const tasks = [];
+
+      // Always include independent Zynk Creators and their original tracks in Search!
+      tasks.push(
+        (async () => {
+          await ensureCreatorsLoaded();
+          const normQ = normalizeText(q);
+          if (!normQ) return;
+          const matchedCreatorTracks = [...creatorTracks.values()].filter(
+            (t) =>
+              normalizeText(t.title).includes(normQ) ||
+              normalizeText(t.creatorName).includes(normQ) ||
+              normalizeText(t.genre).includes(normQ),
+          );
+          if (matchedCreatorTracks.length > 0) {
+            tracks.unshift(...matchedCreatorTracks.map(mapCreatorTrackToZynkTrack));
+            const creatorMap = new Map();
+            for (const ct of matchedCreatorTracks) {
+              if (!creatorMap.has(ct.creatorId)) {
+                creatorMap.set(ct.creatorId, {
+                  id: `creator::${ct.creatorId}`,
+                  name: `${ct.creatorName} (Criador Zynk)`,
+                  pictureUrl: ct.creatorPhotoUrl || ct.artworkUrl || null,
+                  bannerUrl: ct.creatorPhotoUrl || ct.artworkUrl || null,
+                  fans: getFollowersOf(ct.creatorId).length,
+                  albums: matchedCreatorTracks.filter(
+                    (x) => x.creatorId === ct.creatorId,
+                  ).length,
+                });
+              }
+            }
+            artists.unshift(...creatorMap.values());
+          }
+        })(),
+      );
 
       tasks.push(
         (async () => {

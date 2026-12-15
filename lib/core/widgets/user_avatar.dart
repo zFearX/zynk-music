@@ -1,22 +1,38 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+final Map<String, Uint8List> _avatarBase64Cache = {};
+
 /// Resolves any user avatar source (HTTPS URL, base64 data URI, or local file)
-/// into an ImageProvider so custom profile photos work both locally and inside
-/// Zynk Jam rooms with friends.
-ImageProvider<Object>? imageProviderForAvatar(String? raw) {
+/// into a memory-efficient ImageProvider so avatars never cause scroll stutter
+/// on Android or Desktop.
+ImageProvider<Object>? imageProviderForAvatar(
+  String? raw, {
+  int? cacheWidth,
+}) {
   if (raw == null || raw.trim().isEmpty) return null;
   final s = raw.trim();
   if (s.startsWith('http://') || s.startsWith('https://')) {
-    return NetworkImage(s);
+    final net = NetworkImage(s);
+    if (cacheWidth != null && cacheWidth > 0) {
+      return ResizeImage(net, width: cacheWidth);
+    }
+    return net;
   }
   if (s.startsWith('data:image/')) {
+    final cached = _avatarBase64Cache[s];
+    if (cached != null) return MemoryImage(cached);
     final comma = s.indexOf(',');
     if (comma != -1) {
       try {
         final bytes = base64Decode(s.substring(comma + 1));
+        if (_avatarBase64Cache.length >= 24) {
+          _avatarBase64Cache.remove(_avatarBase64Cache.keys.first);
+        }
+        _avatarBase64Cache[s] = bytes;
         return MemoryImage(bytes);
       } catch (_) {
         return null;
@@ -26,7 +42,11 @@ ImageProvider<Object>? imageProviderForAvatar(String? raw) {
   try {
     final file = File(s);
     if (file.existsSync()) {
-      return FileImage(file);
+      final img = FileImage(file);
+      if (cacheWidth != null && cacheWidth > 0) {
+        return ResizeImage(img, width: cacheWidth);
+      }
+      return img;
     }
   } catch (_) {}
   return null;
@@ -52,7 +72,8 @@ class ZynkUserAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final provider = imageProviderForAvatar(photoUrl);
+    final decodePx = (radius * 4).round().clamp(64, 256);
+    final provider = imageProviderForAvatar(photoUrl, cacheWidth: decodePx);
     final avatar = CircleAvatar(
       radius: radius,
       backgroundColor: accent.withValues(alpha: 0.22),

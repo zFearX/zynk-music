@@ -1,5 +1,7 @@
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -55,20 +57,28 @@ class _AnimatedThemeBackgroundState
       return const SizedBox.shrink();
     }
 
+    final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
     return Positioned.fill(
       child: IgnorePointer(
         child: RepaintBoundary(
           child: AnimatedBuilder(
             animation: _controller,
             builder: (context, _) {
+              // Quantize animation step on mobile (~12fps) so a slow 16s ambient
+              // drift looks identical while cutting mobile GPU redraws by ~80%!
+              final quantizedT = isMobile
+                  ? (_controller.value * 180).floor() / 180.0
+                  : _controller.value;
               return CustomPaint(
                 painter: _AmbientThemePainter(
-                  t: _controller.value,
+                  t: quantizedT,
                   effect: themeState.preset.animatedEffect,
                   c1: themeState.accent,
                   c2: themeState.secondaryAccent,
                   c3: themeState.preset.tertiaryAccent ??
                       themeState.secondaryAccent,
+                  isMobile: isMobile,
                 ),
               );
             },
@@ -86,6 +96,7 @@ class _AmbientThemePainter extends CustomPainter {
     required this.c1,
     required this.c2,
     required this.c3,
+    required this.isMobile,
   });
 
   final double t;
@@ -93,6 +104,7 @@ class _AmbientThemePainter extends CustomPainter {
   final Color c1;
   final Color c2;
   final Color c3;
+  final bool isMobile;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -116,12 +128,14 @@ class _AmbientThemePainter extends CustomPainter {
           baseRadius * 0.85,
           c2.withValues(alpha: 0.12),
         );
-        _drawOrb(
-          canvas,
-          Offset(w * (0.5 + 0.2 * math.sin(angle + 1.8)), h * (0.78 + 0.08 * math.cos(angle))),
-          baseRadius * 0.78,
-          c3.withValues(alpha: 0.11),
-        );
+        if (!isMobile) {
+          _drawOrb(
+            canvas,
+            Offset(w * (0.5 + 0.2 * math.sin(angle + 1.8)), h * (0.78 + 0.08 * math.cos(angle))),
+            baseRadius * 0.78,
+            c3.withValues(alpha: 0.11),
+          );
+        }
       case ZynkAnimatedEffect.cyberpulse:
         final pulse = 0.09 + 0.06 * (0.5 + 0.5 * math.sin(angle * 2));
         _drawOrb(
@@ -149,12 +163,14 @@ class _AmbientThemePainter extends CustomPainter {
           baseRadius * 0.85,
           c2.withValues(alpha: 0.13),
         );
-        _drawOrb(
-          canvas,
-          Offset(w * (0.55 - 0.14 * math.cos(angle)), h * (0.18 + 0.1 * math.sin(angle))),
-          baseRadius * 0.55,
-          c3.withValues(alpha: 0.07),
-        );
+        if (!isMobile) {
+          _drawOrb(
+            canvas,
+            Offset(w * (0.55 - 0.14 * math.cos(angle)), h * (0.18 + 0.1 * math.sin(angle))),
+            baseRadius * 0.55,
+            c3.withValues(alpha: 0.07),
+          );
+        }
       case ZynkAnimatedEffect.solarFlare:
         _drawOrb(
           canvas,

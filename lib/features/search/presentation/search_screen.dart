@@ -82,6 +82,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   }
 
   void _openArtistProfile(ArtistProfile artist) {
+    if (artist.id.startsWith('creator::')) {
+      final creatorId = artist.id.replaceFirst('creator::', '');
+      context.push('/user/${Uri.encodeComponent(creatorId)}');
+      return;
+    }
     ref.read(recentArtistSearchesProvider.notifier).recordArtist(artist);
     context.push('/artist/${artist.id}');
   }

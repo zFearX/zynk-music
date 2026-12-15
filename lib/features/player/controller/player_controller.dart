@@ -185,6 +185,12 @@ class PlayerController extends Notifier<PlayerState> {
   int _rpcSyncedPosMs = 0;
   DateTime _rpcSyncedAt = DateTime.now();
 
+  // Accurate Recap listening-time tracker (counts ONLY real seconds played!)
+  Track? _recapTrack;
+  int _recapListenedMs = 0;
+  DateTime? _recapTickAt;
+  bool _recapWasPlaying = false;
+
   @override
   PlayerState build() {
     _bindListeners();
@@ -199,7 +205,55 @@ class PlayerController extends Notifier<PlayerState> {
     return const PlayerState();
   }
 
+  void _updateAccurateRecapTracker(PlayerState next) {
+    final now = DateTime.now();
+    // Accumulate elapsed ms since last tick if previously playing
+    if (_recapTrack != null && _recapWasPlaying && _recapTickAt != null) {
+      final delta = now.difference(_recapTickAt!).inMilliseconds;
+      if (delta > 0 && delta < 30000) {
+        _recapListenedMs += delta;
+      }
+    }
+    _recapTickAt = now;
+
+    // If track changed, flush previous track's REAL listened time (only if >= 15s!)
+    if (_recapTrack != null && _recapTrack!.id != next.currentTrack?.id) {
+      final finished = _recapTrack!;
+      final listened = _recapListenedMs;
+      _recapTrack = next.currentTrack;
+      _recapListenedMs = 0;
+      if (listened >= 15000) {
+        final capped = finished.durationMs > 0
+            ? listened.clamp(15000, finished.durationMs)
+            : listened;
+        unawaited(_flushAccuratePlayEvent(finished, capped));
+      }
+    } else if (_recapTrack == null && next.currentTrack != null) {
+      _recapTrack = next.currentTrack;
+      _recapListenedMs = 0;
+    }
+
+    _recapWasPlaying = next.isPlaying;
+  }
+
+  Future<void> _flushAccuratePlayEvent(Track track, int listenedMs) async {
+    final now = DateTime.now();
+    final event = PlayEvent(
+      trackId: track.id,
+      title: track.title,
+      artist: track.artist,
+      source: track.source,
+      listenedMs: listenedMs,
+      playedAt: now,
+      hourOfDay: now.hour,
+      weekday: now.weekday,
+    );
+    await ZynkDatabase.instance.insertPlayEvent(event);
+    ref.invalidate(recapControllerProvider);
+  }
+
   void _syncDiscordPresence(PlayerState? prev, PlayerState next) {
+    _updateAccurateRecapTracker(next);
     final track = next.currentTrack;
     final trackChanged = track?.id != _rpcTrackId;
     final playingChanged = next.isPlaying != _rpcPlaying;
@@ -352,12 +406,15 @@ class PlayerController extends Notifier<PlayerState> {
       }
     }
 
-    // 1. Local audio file -> play natively via media_kit (offline, no ads)
+    // 1. Local audio file OR direct Zynk Creator audio URL -> play natively via media_kit
     final isLocalPlayable = track.source == MusicSource.local &&
         track.sourceUri.isNotEmpty &&
         File(track.sourceUri).existsSync();
+    final isDirectCreatorAudio = track.id.startsWith('creator_') &&
+        (track.sourceUri.startsWith('https://') ||
+            track.sourceUri.startsWith('http://'));
 
-    if (isLocalPlayable) {
+    if (isLocalPlayable || isDirectCreatorAudio) {
       _ytCommands.add(const YouTubeEmbedCommand(type: YouTubeCommandType.pause));
       state = state.copyWith(
         currentTrack: track,
@@ -550,19 +607,7 @@ class PlayerController extends Notifier<PlayerState> {
   }
 
   Future<void> _recordPlayEvent(Track track) async {
-    final now = DateTime.now();
-    final event = PlayEvent(
-      trackId: track.id,
-      title: track.title,
-      artist: track.artist,
-      source: track.source,
-      listenedMs: track.durationMs > 0 ? track.durationMs : 180000,
-      playedAt: now,
-      hourOfDay: now.hour,
-      weekday: now.weekday,
-    );
-    await ZynkDatabase.instance.insertPlayEvent(event);
-    ref.invalidate(recapControllerProvider);
+    // Handled accurately by _updateAccurateRecapTracker (counts real seconds played >= 15s)
   }
 
   void playNext(Track track) {

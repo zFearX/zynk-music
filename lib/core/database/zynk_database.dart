@@ -33,7 +33,7 @@ class ZynkDatabase {
 
     final db = await openDatabase(
       dbPath,
-      version: 4,
+      version: 5,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 3) {
           // Remove ALL fictional v1 demo tracks, demo playlists, and demo history
@@ -92,6 +92,11 @@ class ZynkDatabase {
           } catch (_) {
             // Column already exists
           }
+        }
+        if (oldVersion < 5) {
+          // One-time global Recap reset so all users start fresh with
+          // accurate real-listening-time stats (minimum 15s played).
+          await db.delete('play_events');
         }
       },
       onCreate: (db, version) async {

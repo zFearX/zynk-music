@@ -195,8 +195,9 @@ class MusicSourceService {
   /// Lets the user pick one or more local audio files (MP3/FLAC/M4A/WAV/OGG).
   Future<List<Track>> pickLocalAudioFiles() async {
     final files = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: _audioExtensions.toList(),
+      type: Platform.isAndroid ? FileType.audio : FileType.custom,
+      allowedExtensions:
+          Platform.isAndroid ? null : _audioExtensions.toList(),
       dialogTitle: 'Importar músicas locais para o Zynk Music',
     );
     if (files.isEmpty) return [];
@@ -211,27 +212,90 @@ class MusicSourceService {
   }
 
   /// Scans an entire local directory recursively for audio files.
+  /// Works reliably on Windows (handles accents, spaces and permission-denied
+  /// subfolders) and Android (maps SAF primary storage URIs or falls back to
+  /// multi-file audio selection when Scoped Storage blocks direct listing).
   Future<List<Track>> pickLocalAudioFolder() async {
+    if (Platform.isAndroid) {
+      try {
+        final dirUri = await FilePicker.pickDirectory(
+          dialogTitle: 'Selecionar pasta de músicas',
+        );
+        if (dirUri != null) {
+          final resolved = _resolveAndroidSafPath(dirUri);
+          if (resolved != null) {
+            final dir = Directory(resolved);
+            if (dir.existsSync()) {
+              final tracks = <Track>[];
+              await _scanDirectorySafely(dir, tracks);
+              if (tracks.isNotEmpty) return tracks;
+            }
+          }
+        }
+      } catch (_) {}
+      // Android 11+ Scoped Storage blocks raw Directory.list() on SAF URIs:
+      // seamlessly open multi-file audio picker so the user can select all songs!
+      return pickLocalAudioFiles();
+    }
+
     final dirUri = await FilePicker.pickDirectory(
       dialogTitle: 'Selecionar pasta de músicas',
     );
     if (dirUri == null) return [];
 
-    final dirPath = dirUri.scheme == 'file' ? dirUri.toFilePath() : dirUri.path;
+    String dirPath;
+    try {
+      dirPath = dirUri.scheme == 'file'
+          ? dirUri.toFilePath(windows: Platform.isWindows)
+          : Uri.decodeFull(dirUri.path);
+    } catch (_) {
+      dirPath = Uri.decodeFull(dirUri.path);
+    }
+    if (Platform.isWindows &&
+        dirPath.startsWith('/') &&
+        dirPath.length >= 3 &&
+        dirPath[2] == ':') {
+      dirPath = dirPath.substring(1);
+    }
     if (dirPath.isEmpty) return [];
 
     final dir = Directory(dirPath);
     if (!dir.existsSync()) return [];
 
     final tracks = <Track>[];
-    await for (final entity in dir.list(recursive: true, followLinks: false)) {
-      if (entity is! File) continue;
-      final ext = p.extension(entity.path).replaceFirst('.', '').toLowerCase();
-      if (_audioExtensions.contains(ext)) {
-        tracks.add(_trackFromFilePath(entity.path));
-      }
-    }
+    await _scanDirectorySafely(dir, tracks);
     return tracks;
+  }
+
+  String? _resolveAndroidSafPath(Uri uri) {
+    final decoded = Uri.decodeFull(uri.toString());
+    final primaryIdx = decoded.indexOf('primary:');
+    if (primaryIdx != -1) {
+      final rel = decoded.substring(primaryIdx + 'primary:'.length);
+      return rel.isEmpty
+          ? '/storage/emulated/0'
+          : '/storage/emulated/0/$rel';
+    }
+    if (uri.scheme == 'file') return uri.toFilePath();
+    return null;
+  }
+
+  Future<void> _scanDirectorySafely(Directory dir, List<Track> out) async {
+    try {
+      await for (final entity in dir.list(recursive: false, followLinks: false)) {
+        if (entity is File) {
+          final ext =
+              p.extension(entity.path).replaceFirst('.', '').toLowerCase();
+          if (_audioExtensions.contains(ext)) {
+            out.add(_trackFromFilePath(entity.path));
+          }
+        } else if (entity is Directory) {
+          await _scanDirectorySafely(entity, out);
+        }
+      }
+    } catch (_) {
+      // Skip restricted system subfolders without aborting the whole scan
+    }
   }
 
   Track _trackFromFilePath(String filePath) {

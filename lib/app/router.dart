@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../features/artist/presentation/artist_profile_screen.dart';
 import '../features/auth/controller/auth_controller.dart';
 import '../features/auth/presentation/login_screen.dart';
+import '../features/creator/presentation/creator_studio_screen.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/library/presentation/library_screen.dart';
 import '../features/profile/presentation/profile_screen.dart';
@@ -81,6 +82,12 @@ final routerProvider = Provider<GoRouter>((ref) {
               child: ArtistProfileScreen(
                 artistName: state.uri.queryParameters['name'],
               ),
+            ),
+          ),
+          GoRoute(
+            path: '/creator',
+            pageBuilder: (context, state) => const NoTransitionPage(
+              child: CreatorStudioScreen(),
             ),
           ),
           GoRoute(

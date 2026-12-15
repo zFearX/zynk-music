@@ -115,7 +115,8 @@ class _ZynkShellState extends ConsumerState<ZynkShell>
         widget.location.startsWith('/user/')) {
       return 4;
     }
-    if (widget.location.startsWith('/settings')) return 5;
+    if (widget.location.startsWith('/creator')) return 5;
+    if (widget.location.startsWith('/settings')) return 6;
     return 0;
   }
 
@@ -132,6 +133,8 @@ class _ZynkShellState extends ConsumerState<ZynkShell>
       case 4:
         context.go('/profile');
       case 5:
+        context.go('/creator');
+      case 6:
         context.go('/settings');
     }
   }
@@ -141,15 +144,25 @@ class _ZynkShellState extends ConsumerState<ZynkShell>
     final width = MediaQuery.sizeOf(context).width;
     final isDesktop = width >= 900;
     final themeState = ref.watch(zynkThemeProvider);
-    final rightPanels = ref.watch(
-      playerControllerProvider
-          .select((s) => (s.showQueuePanel, s.showLyricsPanel)),
-    );
+    final rightPanels = isDesktop
+        ? ref.watch(
+            playerControllerProvider
+                .select((s) => (s.showQueuePanel, s.showLyricsPanel)),
+          )
+        : (false, false);
     final showQueuePanel = rightPanels.$1;
     final showLyricsPanel = rightPanels.$2;
-    final library = ref.watch(libraryControllerProvider);
+    final library = isDesktop ? ref.watch(libraryControllerProvider) : null;
     final auth = ref.watch(authControllerProvider);
-    final jam = ref.watch(jamControllerProvider);
+    final jamInRoom =
+        ref.watch(jamControllerProvider.select((j) => j.isInRoom));
+    final jamBadgeText = isDesktop
+        ? ref.watch(
+            jamControllerProvider.select(
+              (j) => j.isInRoom ? '${j.roomCode} • ${j.members.length}' : 'Zynk Jam',
+            ),
+          )
+        : 'Zynk Jam';
     final pocketMode = ref.watch(pocketModeProvider);
     final appUpdate = ref.watch(appVersionProvider).value;
 
@@ -214,10 +227,16 @@ class _ZynkShellState extends ConsumerState<ZynkShell>
                 onTap: () => _navigate(context, 4),
               ),
               _CompactRailItem(
-                icon: Icons.palette_rounded,
-                tooltip: 'Temas & Layout',
+                icon: Icons.mic_external_on_rounded,
+                tooltip: 'Estúdio Criador',
                 selected: _selectedIndex == 5,
                 onTap: () => _navigate(context, 5),
+              ),
+              _CompactRailItem(
+                icon: Icons.palette_rounded,
+                tooltip: 'Temas & Layout',
+                selected: _selectedIndex == 6,
+                onTap: () => _navigate(context, 6),
               ),
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -324,10 +343,16 @@ class _ZynkShellState extends ConsumerState<ZynkShell>
                 onTap: () => _navigate(context, 4),
               ),
               _SidebarNavItem(
-                icon: Icons.palette_rounded,
-                label: 'Temas & Layout',
+                icon: Icons.mic_external_on_rounded,
+                label: 'Estúdio Criador',
                 selected: _selectedIndex == 5,
                 onTap: () => _navigate(context, 5),
+              ),
+              _SidebarNavItem(
+                icon: Icons.palette_rounded,
+                label: 'Temas & Layout',
+                selected: _selectedIndex == 6,
+                onTap: () => _navigate(context, 6),
               ),
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -380,7 +405,7 @@ class _ZynkShellState extends ConsumerState<ZynkShell>
               Expanded(
                 child: ListView.builder(
                   padding: const EdgeInsets.symmetric(horizontal: 10),
-                  itemCount: library.playlists.length,
+                  itemCount: library!.playlists.length,
                   itemBuilder: (_, index) {
                     final pl = library.playlists[index];
                     final plTracks = library.tracksForPlaylist(pl);
@@ -537,7 +562,7 @@ class _ZynkShellState extends ConsumerState<ZynkShell>
                                     onPressed: () =>
                                         showZynkJamDialog(context, ref),
                                     style: FilledButton.styleFrom(
-                                      backgroundColor: jam.isInRoom
+                                      backgroundColor: jamInRoom
                                           ? themeState.accent
                                               .withValues(alpha: 0.22)
                                           : null,
@@ -549,7 +574,7 @@ class _ZynkShellState extends ConsumerState<ZynkShell>
                                     icon: Icon(
                                       Icons.spatial_audio_off_rounded,
                                       size: 18,
-                                      color: jam.isInRoom
+                                      color: jamInRoom
                                           ? themeState.accent
                                           : null,
                                     ),
@@ -557,13 +582,11 @@ class _ZynkShellState extends ConsumerState<ZynkShell>
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         Text(
-                                          jam.isInRoom
-                                              ? '${jam.roomCode} • ${jam.members.length}'
-                                              : 'Zynk Jam',
+                                          jamBadgeText,
                                           style: TextStyle(
                                             fontWeight: FontWeight.w700,
                                             fontSize: 12.5,
-                                            color: jam.isInRoom
+                                            color: jamInRoom
                                                 ? themeState.accent
                                                 : null,
                                           ),
@@ -666,13 +689,21 @@ class _ZynkShellState extends ConsumerState<ZynkShell>
       appBar: _isInPipMode
           ? null
           : AppBar(
+              titleSpacing: 12,
               title: Row(
                 children: [
-                  const ZynkLogo(size: 32, borderRadius: 9),
-                  const SizedBox(width: 10),
-                  const Text(
-                    'Zynk Music',
-                    style: TextStyle(fontWeight: FontWeight.w800),
+                  const ZynkLogo(size: 28, borderRadius: 8),
+                  const SizedBox(width: 8),
+                  const Flexible(
+                    child: Text(
+                      'Zynk Music',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 16.5,
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -680,42 +711,70 @@ class _ZynkShellState extends ConsumerState<ZynkShell>
                 if (Platform.isAndroid)
                   IconButton(
                     tooltip: 'Picture-in-Picture (Janela flutuante)',
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(
+                      minWidth: 36,
+                      minHeight: 36,
+                    ),
+                    padding: EdgeInsets.zero,
                     onPressed: () => AndroidPlaybackBridge.enterPip(),
-                    icon: const Icon(Icons.picture_in_picture_alt_rounded),
+                    icon: const Icon(
+                      Icons.picture_in_picture_alt_rounded,
+                      size: 20,
+                    ),
                   ),
                 IconButton(
                   tooltip: 'Modo Bolso (Tela Preta OLED)',
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(
+                    minWidth: 36,
+                    minHeight: 36,
+                  ),
+                  padding: EdgeInsets.zero,
                   onPressed: () =>
                       ref.read(pocketModeProvider.notifier).enable(),
-                  icon: const Icon(Icons.bedtime_outlined),
+                  icon: const Icon(Icons.bedtime_outlined, size: 20),
                 ),
                 IconButton(
                   tooltip: 'Zynk Jam (Ouvir Juntos)',
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(
+                    minWidth: 36,
+                    minHeight: 36,
+                  ),
+                  padding: EdgeInsets.zero,
                   onPressed: () => showZynkJamDialog(context, ref),
                   icon: Icon(
                     Icons.spatial_audio_off_rounded,
-                    color: jam.isInRoom ? themeState.accent : null,
+                    size: 20,
+                    color: jamInRoom ? themeState.accent : null,
                   ),
                 ),
                 IconButton(
                   tooltip: 'Temas & Layout',
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(
+                    minWidth: 36,
+                    minHeight: 36,
+                  ),
+                  padding: EdgeInsets.zero,
                   onPressed: () => context.go('/settings'),
-                  icon: const Icon(Icons.palette_outlined),
+                  icon: const Icon(Icons.palette_outlined, size: 20),
                 ),
                 Padding(
-                  padding: const EdgeInsets.only(right: 8),
+                  padding: const EdgeInsets.only(left: 2, right: 8),
                   child: Tooltip(
                     message: 'Seu Perfil & Amigos',
                     child: InkWell(
                       customBorder: const CircleBorder(),
                       onTap: () => context.go('/profile'),
                       child: Padding(
-                        padding: const EdgeInsets.all(4),
+                        padding: const EdgeInsets.all(3),
                         child: ZynkUserAvatar(
                           photoUrl: auth.user?.photoUrl,
                           initials: auth.user?.initials ?? 'ZM',
                           accent: themeState.accent,
-                          radius: 15,
+                          radius: 14,
                         ),
                       ),
                     ),

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/zynk_theme.dart';
+import '../../../core/database/zynk_database.dart';
 import '../../../core/models/music_source.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/source_badge.dart';
@@ -23,22 +24,22 @@ class RecapScreen extends ConsumerWidget {
         return ListView(
           padding: const EdgeInsets.fromLTRB(24, 20, 24, 120),
           children: [
-            // Hero Banner
+            // Hero Banner (Vibrant Aura Card — zero heavy blur/loops)
             Container(
               padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(24),
                 gradient: LinearGradient(
                   colors: [
-                    themeState.accent.withValues(alpha: 0.28),
-                    const Color(0xFF9D6BFF).withValues(alpha: 0.22),
+                    themeState.accent.withValues(alpha: 0.34),
+                    themeState.secondaryAccent.withValues(alpha: 0.24),
                     themeState.preset.surface,
                   ],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
                 border: Border.all(
-                  color: themeState.accent.withValues(alpha: 0.35),
+                  color: themeState.accent.withValues(alpha: 0.42),
                 ),
               ),
               child: Wrap(
@@ -50,46 +51,123 @@ class RecapScreen extends ConsumerWidget {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'ZYNK RECAP',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 2,
-                          color: themeState.accent,
-                        ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: themeState.accent.withValues(alpha: 0.2),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              'ZYNK RECAP • TEMPO REAL',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.4,
+                                color: themeState.accent,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          if (summary.totalPlays > 0)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: themeState.secondaryAccent
+                                    .withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                _musicalVibeLabel(summary),
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: themeState.secondaryAccent,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 10),
                       Text(
                         'Seu resumo musical (${period.label})',
                         style: Theme.of(context).textTheme.headlineSmall,
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Estatísticas unificadas de Spotify, YouTube e arquivos locais.',
+                        'Contabiliza exatamente os minutos que você realmente ouviu (mín. 15s por faixa).',
                         style: TextStyle(color: themeState.preset.textSecondary),
                       ),
                     ],
                   ),
-                  FilledButton.icon(
-                    onPressed: summary.totalPlays == 0
-                        ? null
-                        : () => _openStoriesModal(context, summary, themeState),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: themeState.accent,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 14,
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: summary.totalPlays == 0
+                            ? null
+                            : () => _openStoriesModal(
+                                  context,
+                                  summary,
+                                  themeState,
+                                ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: themeState.accent,
+                          foregroundColor: Colors.black,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 14,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(30),
+                          ),
+                        ),
+                        icon: const Icon(Icons.auto_awesome_rounded),
+                        label: const Text(
+                          'Ver Modo Stories',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
                       ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(30),
-                      ),
-                    ),
-                    icon: const Icon(Icons.auto_awesome_rounded),
-                    label: const Text(
-                      'Ver Modo Stories',
-                      style: TextStyle(fontWeight: FontWeight.w800),
-                    ),
+                      if (summary.totalPlays > 0)
+                        IconButton(
+                          tooltip: 'Zerar meu Recap',
+                          onPressed: () async {
+                            final confirm = await showDialog<bool>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: const Text('Zerar Recap?'),
+                                content: const Text(
+                                  'Isso limpa seu histórico de estatísticas neste aparelho para começar do zero.',
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx, false),
+                                    child: const Text('Cancelar'),
+                                  ),
+                                  FilledButton(
+                                    onPressed: () => Navigator.pop(ctx, true),
+                                    child: const Text('Zerar'),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (confirm == true) {
+                              await ZynkDatabase.instance.clearPlayEvents();
+                              ref.invalidate(recapControllerProvider);
+                            }
+                          },
+                          icon: const Icon(Icons.restart_alt_rounded),
+                        ),
+                    ],
                   ),
                 ],
               ),
@@ -217,6 +295,14 @@ class RecapScreen extends ConsumerWidget {
     );
   }
 
+  String _musicalVibeLabel(RecapSummary summary) {
+    if (summary.favoriteDayPart == 'Madrugada') return 'CORUJA DA MADRUGADA';
+    if (summary.favoriteDayPart == 'Noite') return 'VIBE NOTURNA';
+    if (summary.favoriteDayPart == 'Manhã') return 'ENERGIA MATINAL';
+    if (summary.totalMinutes >= 180) return 'MARATONISTA MUSICAL';
+    return 'EXPLORADOR SONORO';
+  }
+
   void _openStoriesModal(
     BuildContext context,
     RecapSummary summary,
@@ -248,7 +334,21 @@ class _KpiCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        gradient: LinearGradient(
+          colors: [
+            color.withValues(alpha: 0.16),
+            Theme.of(context).cardColor,
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        border: Border.all(
+          color: color.withValues(alpha: 0.28),
+        ),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(

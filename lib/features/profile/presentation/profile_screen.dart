@@ -1,12 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/zynk_theme.dart';
+import '../../../core/models/music_source.dart';
+import '../../../core/models/track.dart';
 import '../../../core/widgets/playlist_cover.dart';
+import '../../../core/widgets/track_artwork.dart';
 import '../../../core/widgets/user_avatar.dart';
 import '../../../services/sources/zynk_backend_service.dart';
 import '../../../services/sync/cloud_sync_service.dart';
@@ -14,6 +19,7 @@ import '../../artist/controller/artist_social_controller.dart';
 import '../../auth/controller/auth_controller.dart';
 import '../../auth/presentation/edit_profile_dialog.dart';
 import '../../library/controller/library_controller.dart';
+import '../../player/controller/player_controller.dart';
 import '../controller/social_profile_controller.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
@@ -32,6 +38,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
   final _searchCtrl = TextEditingController();
   Timer? _searchDebounce;
   bool _isCloudSyncing = false;
+  List<Track> _creatorTracks = const [];
 
   bool get _isOwnProfile {
     final me = ref.read(authControllerProvider).user;
@@ -48,7 +55,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       ref.read(socialProfileProvider.notifier).loadProfile(
             targetUserId: widget.userId,
           );
-      ref.read(socialProfileProvider.notifier).searchUsers('');
+      ref.read(socialProfileProvider.notifier).clearSearch();
+      _loadCreatorTracks();
     });
   }
 
@@ -59,7 +67,48 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       ref.read(socialProfileProvider.notifier).loadProfile(
             targetUserId: widget.userId,
           );
+      _loadCreatorTracks();
     }
+  }
+
+  Future<void> _loadCreatorTracks() async {
+    final me = ref.read(authControllerProvider).user;
+    final targetId = (widget.userId != null && widget.userId!.isNotEmpty)
+        ? widget.userId!
+        : (me?.id ?? '');
+    if (targetId.isEmpty) return;
+    try {
+      final baseUrl = ref.read(backendUrlProvider);
+      final uri = Uri.parse('$baseUrl/api/creators/tracks').replace(
+        queryParameters: {'creatorId': targetId},
+      );
+      final resp = await http.get(uri).timeout(const Duration(seconds: 12));
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        final raw = (data['tracks'] as List<dynamic>?) ?? const [];
+        final parsed = raw
+            .whereType<Map<String, dynamic>>()
+            .map(
+              (m) => Track(
+                id: (m['id'] ?? '').toString(),
+                title: (m['title'] as String?) ?? 'Sem título',
+                artist: (m['artist'] as String?) ?? 'Criador Zynk',
+                album: (m['album'] as String?) ?? 'Criador Zynk',
+                durationMs: (m['durationMs'] as num?)?.toInt() ?? 180000,
+                source: MusicSource.fromString(
+                  (m['source'] as String?) ?? 'catalog',
+                ),
+                sourceUri: (m['sourceUri'] as String?) ?? '',
+                artworkUrl: m['artworkUrl'] as String?,
+                accentColorValue:
+                    (m['accentColorValue'] as num?)?.toInt() ?? 0xFF22D3EE,
+                addedAt: DateTime.now(),
+              ),
+            )
+            .toList();
+        if (mounted) setState(() => _creatorTracks = parsed);
+      }
+    } catch (_) {}
   }
 
   @override
@@ -71,8 +120,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
   }
 
   void _onSearchChanged(String q) {
+    setState(() {});
     _searchDebounce?.cancel();
-    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+    if (q.trim().length < 3) {
+      ref.read(socialProfileProvider.notifier).clearSearch();
+      return;
+    }
+    _searchDebounce = Timer(const Duration(milliseconds: 320), () {
       ref.read(socialProfileProvider.notifier).searchUsers(q);
     });
   }
@@ -221,6 +275,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     if (isOwn) ...[
+                      FilledButton.icon(
+                        onPressed: () => context.go('/creator'),
+                        icon: const Icon(Icons.mic_external_on_rounded, size: 17),
+                        label: const Text('Estúdio Criador'),
+                      ),
                       FilledButton.tonalIcon(
                         onPressed: () async {
                           await showEditProfileDialog(context, ref);
@@ -415,6 +474,56 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         130,
       ),
       children: [
+        if (_creatorTracks.isNotEmpty) ...[
+          Row(
+            children: [
+              Icon(Icons.verified_rounded, size: 20, color: themeState.accent),
+              const SizedBox(width: 8),
+              Text(
+                'Músicas Postadas (Criador Zynk)',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          for (final t in _creatorTracks)
+            Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                leading: TrackArtwork(track: t, size: 46, borderRadius: 10),
+                title: Text(
+                  t.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  t.album,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: themeState.preset.textSecondary,
+                  ),
+                ),
+                trailing: IconButton(
+                  tooltip: 'Tocar',
+                  onPressed: () => ref
+                      .read(playerControllerProvider.notifier)
+                      .playTrack(t, contextQueue: _creatorTracks),
+                  icon: Icon(
+                    Icons.play_circle_fill_rounded,
+                    color: themeState.accent,
+                    size: 30,
+                  ),
+                ),
+                onTap: () => ref
+                    .read(playerControllerProvider.notifier)
+                    .playTrack(t, contextQueue: _creatorTracks),
+              ),
+            ),
+          const SizedBox(height: 24),
+        ],
         // 1. Artistas mais tocados este mês (circular cards like Spotify!)
         Text(
           isOwn ? 'Artistas mais tocados este mês' : 'Artistas favoritos',
@@ -877,25 +986,54 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
           ),
         ),
         const SizedBox(height: 16),
-        if (social.searchResults.isEmpty && !social.isSearching)
+        if (_searchCtrl.text.trim().length < 3)
           Card(
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(
                 children: [
                   Icon(
-                    Icons.group_add_rounded,
+                    Icons.person_search_rounded,
                     size: 40,
                     color: themeState.accent,
                   ),
                   const SizedBox(height: 10),
                   const Text(
-                    'Nenhum outro amigo encontrado ainda',
+                    'Pesquise pelo nome do seu amigo',
                     style: TextStyle(fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Assim que seus amigos abrirem a aba Perfil no Zynk Music, eles aparecem aqui para vocês se seguirem!',
+                    'Digite o nome completo (ou quase completo) de quem usa o Zynk Music para encontrar o perfil e seguir.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: themeState.preset.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else if (social.searchResults.isEmpty && !social.isSearching)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                children: [
+                  Icon(
+                    Icons.search_off_rounded,
+                    size: 40,
+                    color: themeState.preset.textSecondary,
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Ninguém encontrado com esse nome',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Verifique se digitou o nome completo (ou quase completo) e se a pessoa já abriu o Zynk Music.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 12.5,

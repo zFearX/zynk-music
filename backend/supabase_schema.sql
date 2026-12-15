@@ -1,6 +1,7 @@
--- Zynk Music — Schema SQL para Sincronização na Nuvem (Supabase Free Tier)
--- Cole este arquivo no SQL Editor do seu projeto Supabase e clique em "Run".
+-- Zynk Music — Schema SQL Completo (Supabase Free Tier)
+-- Sincronização na Nuvem + Perfis Públicos + Seguidores / Amigos
 
+-- 1. Backup automático de biblioteca (playlists, curtidas, histórico/Recap)
 create table if not exists public.zynk_user_backups (
   user_key text primary key,
   display_name text not null default 'Usuário',
@@ -10,12 +11,97 @@ create table if not exists public.zynk_user_backups (
   updated_at timestamptz not null default now()
 );
 
-alter table public.zynk_user_backups enable row level security;
+-- 2. Perfis públicos dos usuários (aba Perfil & Encontrar Amigos)
+create table if not exists public.zynk_social_profiles (
+  user_id text primary key,
+  display_name text not null default 'Ouvinte',
+  photo_url text,
+  public_playlists_json jsonb not null default '[]'::jsonb,
+  top_artists_json jsonb not null default '[]'::jsonb,
+  updated_at timestamptz not null default now()
+);
 
--- Política simples para uso pessoal / grupo fechado usando chave de sincronização
+-- 3. Grafo de seguidores (quem segue quem)
+create table if not exists public.zynk_social_follows (
+  follower_id text not null,
+  target_id text not null,
+  created_at timestamptz not null default now(),
+  primary key (follower_id, target_id)
+);
+
+create index if not exists idx_zynk_social_follows_target
+  on public.zynk_social_follows (target_id);
+
+-- RLS habilitado com política simples para o backend do Zynk Music
+alter table public.zynk_user_backups enable row level security;
+alter table public.zynk_social_profiles enable row level security;
+alter table public.zynk_social_follows enable row level security;
+
 drop policy if exists "Allow Zynk personal sync" on public.zynk_user_backups;
 create policy "Allow Zynk personal sync"
   on public.zynk_user_backups
+  for all
+  using (true)
+  with check (true);
+
+drop policy if exists "Allow Zynk social profiles" on public.zynk_social_profiles;
+create policy "Allow Zynk social profiles"
+  on public.zynk_social_profiles
+  for all
+  using (true)
+  with check (true);
+
+drop policy if exists "Allow Zynk social follows" on public.zynk_social_follows;
+create policy "Allow Zynk social follows"
+  on public.zynk_social_follows
+  for all
+  using (true)
+  with check (true);
+
+-- 4. Feedbacks dos usuários enviados direto pelo app
+create table if not exists public.zynk_feedback (
+  id bigint generated always as identity primary key,
+  user_id text,
+  user_name text not null default 'Anônimo',
+  category text not null default 'Sugestão',
+  message text not null,
+  platform text not null default 'unknown',
+  app_version text not null default '1.2.0',
+  created_at timestamptz not null default now()
+);
+
+alter table public.zynk_feedback enable row level security;
+
+drop policy if exists "Allow Zynk feedback insert" on public.zynk_feedback;
+create policy "Allow Zynk feedback insert"
+  on public.zynk_feedback
+  for all
+  using (true)
+  with check (true);
+
+-- 5. Músicas publicadas por Criadores independentes do Zynk Music
+create table if not exists public.zynk_creator_tracks (
+  id text primary key,
+  creator_id text not null,
+  creator_name text not null,
+  creator_photo_url text,
+  title text not null,
+  genre text not null default 'Independente',
+  source text not null default 'catalog',
+  source_uri text not null,
+  artwork_url text,
+  duration_ms integer not null default 180000,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_zynk_creator_tracks_creator
+  on public.zynk_creator_tracks (creator_id);
+
+alter table public.zynk_creator_tracks enable row level security;
+
+drop policy if exists "Allow Zynk creator tracks" on public.zynk_creator_tracks;
+create policy "Allow Zynk creator tracks"
+  on public.zynk_creator_tracks
   for all
   using (true)
   with check (true);
