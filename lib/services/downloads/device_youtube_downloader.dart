@@ -15,31 +15,6 @@ abstract interface class YoutubeDeviceDownloader {
 
 class DeviceYoutubeDownloader implements YoutubeDeviceDownloader {
   static const _channel = MethodChannel('zynk/downloads');
-  static Future<void> recordAndroidStage(String stage) async {
-    if (!Platform.isAndroid) return;
-    try {
-      await _channel.invokeMethod<void>('recordStage', {'stage': stage});
-    } on PlatformException {
-      // Diagnostics must not interrupt saving.
-    } on MissingPluginException {
-      // Older installations do not expose diagnostics.
-    }
-  }
-
-  static Future<String> androidDiagnostics() async {
-    if (!Platform.isAndroid) {
-      return 'Diagnóstico Android indisponível nesta plataforma.';
-    }
-    try {
-      return await _channel.invokeMethod<String>('diagnostics') ??
-          'Sem diagnóstico disponível.';
-    } on PlatformException catch (error) {
-      return 'Falha ao consultar diagnóstico: ${error.code}';
-    } on MissingPluginException {
-      return 'Esta versão não possui diagnóstico Android.';
-    }
-  }
-
   static const maxBytes = 32 * 1024 * 1024;
   final String _jobId = const Uuid().v4();
   Process? _process;
@@ -215,9 +190,7 @@ class DeviceYoutubeDownloader implements YoutubeDeviceDownloader {
           'Áudio indisponível ou acima do limite de 32 MB.',
         );
       }
-      await recordAndroidStage('reading_mp3');
       final bytes = await output.readAsBytes();
-      await recordAndroidStage('mp3_read');
       return bytes;
     } on PlatformException catch (error) {
       if (_cancelled || error.code == 'cancelled') {

@@ -2,6 +2,8 @@ package com.zynk.zynk_music
 
 import android.content.Context
 import android.os.Handler
+import android.os.Build
+import android.util.Log
 import android.os.Looper
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
@@ -22,7 +24,6 @@ class NativeYoutubeDownloads(context: Context, messenger: BinaryMessenger) {
     private val main = Handler(Looper.getMainLooper())
     private val watchdog = Executors.newSingleThreadScheduledExecutor()
     private val canceller = Executors.newSingleThreadExecutor()
-    private val diagnostics = DownloadDiagnostics(app)
     private val closed = AtomicBoolean(false)
     @Volatile private var active: Job? = null
     private data class Job(
@@ -34,7 +35,7 @@ class NativeYoutubeDownloads(context: Context, messenger: BinaryMessenger) {
         val job = active
         if (job == null || closed.get()) false else {
             job.readerFailure.compareAndSet(null, error)
-            diagnostics.failure(error)
+            logFailure(error)
             cancel(job)
             true
         }
@@ -45,15 +46,14 @@ class NativeYoutubeDownloads(context: Context, messenger: BinaryMessenger) {
     private var initialized = false
 
     init {
-        diagnostics.installCrashRecorder()
+        // Remove reports retained by earlier support builds; no new reports are collected.
+        downloadFailureBoundary({
+            if (Build.VERSION.SDK_INT >= 24) app.deleteSharedPreferences("zynk-download-diagnostics")
+            Unit
+        }, { error -> logFailure(error) })
         channel.setMethodCallHandler { call, result ->
             downloadFailureBoundary({
             when (call.method) {
-                "diagnostics" -> result.success(diagnostics.report())
-                "recordStage" -> {
-                    diagnostics.stage(call.argument<String>("stage") ?: "unknown")
-                    result.success(null)
-                }
                 "download" -> {
                     val id = call.argument<String>("videoId") ?: ""
                     val jobId = call.argument<String>("jobId") ?: ""
@@ -62,7 +62,6 @@ class NativeYoutubeDownloads(context: Context, messenger: BinaryMessenger) {
                     } else if (active != null) {
                         result.error("busy", "Já existe um download em andamento.", null)
                     } else {
-                        diagnostics.begin()
                         val job = Job(jobId)
                         active = job
                         worker.execute { download(job, id, result) }
@@ -81,12 +80,12 @@ class NativeYoutubeDownloads(context: Context, messenger: BinaryMessenger) {
     @Synchronized
     internal fun initialize() {
         if (initialized) return
-        diagnostics.stage("initializing_python")
+
         YoutubeDL.init(app)
-        diagnostics.stage("initializing_ffmpeg")
+
         FFmpeg.init(app)
         installCompatibleCodecs()
-        diagnostics.stage("installing_engine")
+
         // Replace only our bundled engine when its pinned version changes.
         val engineDir = File(app.noBackupFilesDir, "${YoutubeDL.baseName}/${YoutubeDL.ytdlpDirName}")
         engineDir.mkdirs()
@@ -106,7 +105,7 @@ class NativeYoutubeDownloads(context: Context, messenger: BinaryMessenger) {
     }
 
     private fun installCompatibleCodecs() {
-        diagnostics.stage("repairing_ffmpeg_runtime")
+
         val source = File(app.applicationInfo.nativeLibraryDir)
         val destination = File(app.noBackupFilesDir, "youtubedl-android/packages/ffmpeg/usr/lib")
         check(destination.isDirectory) { "FFmpeg runtime directory is missing" }
@@ -126,9 +125,9 @@ class NativeYoutubeDownloads(context: Context, messenger: BinaryMessenger) {
         downloadFailureBoundary({
             canceller.execute {
                 downloadFailureBoundary({ YoutubeDL.destroyProcessById(job.id); Unit },
-                    { error -> diagnostics.failure(error) })
+                    { error -> logFailure(error) })
             }
-        }, { error -> diagnostics.failure(error) })
+        }, { error -> logFailure(error) })
     }
 
     private fun download(job: Job, videoId: String, result: MethodChannel.Result) {
@@ -148,32 +147,26 @@ class NativeYoutubeDownloads(context: Context, messenger: BinaryMessenger) {
             request.addOption("--match-filter", "duration <= 1200 & !is_live")
             request.addOption("-f", "bestaudio/best").addOption("-x").addOption("--audio-format", "mp3")
             request.addOption("--audio-quality", "192K").addOption("-o", File(directory, "audio.%(ext)s").absolutePath)
-            diagnostics.stage("extracting_audio")
-            var converting = false
-            YoutubeDL.execute(request, job.id, false) { progress, _, line ->
+
+            YoutubeDL.execute(request, job.id, false) { progress, _, _ ->
                 // This callback runs on the library's own reader thread, outside
                 // the download worker's failure boundary.
                 downloadFailureBoundary({
-                diagnostics.engineLine(line)
-                if (!converting && (line.startsWith("[ExtractAudio]") || line.startsWith("[ffmpeg]"))) {
-                    converting = true
-                    diagnostics.stage("converting_mp3")
-                }
                 if (!job.cancelled.get() && !closed.get()) main.post {
                     downloadFailureBoundary({
                         if (!closed.get()) channel.invokeMethod("progress", mapOf("jobId" to job.id, "percent" to progress.coerceIn(0f, 100f)))
-                    }, { error -> diagnostics.failure(error) })
+                    }, { error -> logFailure(error) })
                 }
-                }, { error -> diagnostics.failure(error) })
+                }, { error -> logFailure(error) })
             }
             if (job.cancelled.get()) throw YoutubeDL.CanceledException()
             val output = File(directory, "audio.mp3")
             check(output.exists() && output.length() in 1..33554432L) { "Áudio indisponível ou acima do limite de 32 MB." }
             keepFile = true
-            diagnostics.stage("mp3_ready")
+
             main.post {
                 downloadFailureBoundary({ if (!closed.get()) result.success(output.absolutePath) },
-                    { error -> diagnostics.failure(error) })
+                    { error -> logFailure(error) })
             }
         }, { error ->
             val readerError = job.readerFailure.get()
@@ -183,15 +176,15 @@ class NativeYoutubeDownloads(context: Context, messenger: BinaryMessenger) {
             timeout?.cancel(false)
             if (!keepFile) directory.deleteRecursively()
             main.post { if (active?.id == job.id) active = null }
-        }, { error -> diagnostics.failure(error) })
+        }, { error -> logFailure(error) })
     }
 
     private fun reportFailure(result: MethodChannel.Result, error: Throwable, cancelled: Boolean) {
-        diagnostics.failure(error)
+        logFailure(error)
             val raw = error.message ?: ""
             val message = when {
                 cancelled -> "Download cancelado."
-                error is LinkageError -> "Falha ao carregar o motor de download (${error.javaClass.simpleName}). Copie o diagnóstico para identificar a incompatibilidade."
+                error is LinkageError -> "Falha ao carregar o motor de download (${error.javaClass.simpleName}). Atualize o aplicativo."
                 raw.contains("429") || raw.contains("Too Many Requests", true) -> "O YouTube limitou temporariamente esta conexão. Aguarde antes de tentar novamente."
                 raw.contains("403") || raw.contains("Sign in", true) -> "O YouTube não autorizou o download nesta conexão."
                 else -> "Não foi possível baixar o áudio. Confira a conexão e a disponibilidade do vídeo."
@@ -199,8 +192,12 @@ class NativeYoutubeDownloads(context: Context, messenger: BinaryMessenger) {
             main.post {
                 downloadFailureBoundary({
                     if (!closed.get()) result.error(if (cancelled) "cancelled" else "download_failed", message, error.javaClass.simpleName)
-                }, { replyError -> diagnostics.failure(replyError) })
+                }, { replyError -> logFailure(replyError) })
             }
+    }
+
+    private fun logFailure(error: Throwable) {
+        Log.e("ZynkDownload", "Download failed", error)
     }
 
     fun close() {

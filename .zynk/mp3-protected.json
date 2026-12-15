@@ -1,0 +1,135 @@
+{
+  "version": 1,
+  "files": {
+    "AGENTS.md": {
+      "sha256": "3ee948a02f6b711ca32e75c0087231383c8bfc346d3bd3bd0abdc10c52fb0fd4"
+    },
+    "GEMINI.md": {
+      "sha256": "37ef074a4ec8f8f5866178e943f527a42e4de356c21cb359493eab853e00bb31"
+    },
+    "MP3_PROTECTION.md": {
+      "sha256": "2a335451c4bb75732c474e1a519f6f54cddacbf57b56244ff6378f26c7791f1f"
+    },
+    "scripts/mp3_guard.py": {
+      "sha256": "f3eb8b5de8cc45c2cd123b8b8c9ea0a340801ef4584d6ab6f01a6ae95a2be9cd"
+    },
+    "scripts/test_mp3_guard.py": {
+      "sha256": "20c6948eea0d68454f19f89dbb92cef42d0a9c50e56419dbdfa330a5831a8108"
+    },
+    ".github/workflows/mp3-protection.yml": {
+      "sha256": "f2f3fed16c2237b1f4f3e33dd5afc941f74a92365fbe7d5124e49fa4c34db5ac"
+    },
+    "lib/services/downloads/mp3_download_service.dart": {
+      "sha256": "94ae9059dc4e00102a519b39955bdc4af652d56d10a5c4b67b4f7f9bbc56dae0"
+    },
+    "lib/services/downloads/device_youtube_downloader.dart": {
+      "sha256": "6b256ea75007cfc77c86b19efdc481e97935f2d3488b1537d84c9f8b81c54bb1"
+    },
+    "lib/core/widgets/mp3_download_dialog.dart": {
+      "sha256": "5fc6ba38692dc7e11fe94a2efe8e2637b0b0cde8ea5deebb55087c8e185c3edc"
+    },
+    "android/app/src/main/kotlin/com/zynk/zynk_music/NativeYoutubeDownloads.kt": {
+      "sha256": "e8ad564ff22db3daa597c17a72eceaa2d1af06258903034e4c6e0994b466270d"
+    },
+    "android/app/src/main/kotlin/com/zynk/zynk_music/DownloadFailureBoundary.kt": {
+      "sha256": "1185e0bcde393ae737c044e4bed5e99848f099485b71d9ea52b856e6a0a86ab7"
+    },
+    "android/app/src/main/kotlin/com/zynk/zynk_music/DownloadThreadGroup.kt": {
+      "sha256": "e77919bdfe86181e3a004f2e60b61d3bb0d2aff8cca1b92b9d6ea3b3a5ff6767"
+    },
+    "android/app/src/test/kotlin/com/zynk/zynk_music/DownloadFailureBoundaryTest.kt": {
+      "sha256": "6299d8ae6ec38f70d4fb1c0c668a6428e47be54c7840c3b111f992a6bf52e717"
+    },
+    "android/app/src/test/kotlin/com/zynk/zynk_music/DownloadThreadGroupTest.kt": {
+      "sha256": "bdd22765d3d3654334415e19660d5e9c15f4434c1f6b74d006327caef15c4a14"
+    },
+    "android/app/src/androidTest/kotlin/com/zynk/zynk_music/DownloadRuntimeSmokeTest.kt": {
+      "sha256": "7ff5c00c29154029ae8c89dd72e605fdbf13c45e90f295983ea263155e938d19"
+    },
+    "android/app/proguard-download-runtime.pro": {
+      "sha256": "bc9ab1576a64f07d02976582e1121646caf845d03cc7a21c94598a806f7a6c5a"
+    },
+    "android/app/proguard-android-tests.pro": {
+      "sha256": "d3fae9bd267624330f3a71abaf5570291c2ac568cfb803b8607443d92d03ad14"
+    },
+    "android/app/src/main/cpp/CMakeLists.txt": {
+      "sha256": "b474dd23b120e6807ce7909f3998de901cf886e257d92dae47285ef546d0e7fe"
+    },
+    "android/app/src/main/cpp/DownloadRuntimeVersions.cmake": {
+      "sha256": "e4c5312e935b256b4e0e40e95f0bbe7b94bcf857f0d5a3e9cc9b3e02afe73045"
+    },
+    "backend/mp3-download.mjs": {
+      "sha256": "31f9a3fac421ed5e6019578b34596ae4f97ea7aa47077c10f5b6185c5b2abba1"
+    },
+    "backend/mp3-download.test.mjs": {
+      "sha256": "197f181c569d9c0f55fe5afc617e0fc6ffe2effe5f41ec523ab6616534bdaf4d"
+    },
+    "backend/Dockerfile.mp3": {
+      "sha256": "e1dceddf54544e4d5dbbf19a677c2330f1841e2d315484eb8c2c691775d2612f"
+    },
+    "test/mp3_download_test.dart": {
+      "sha256": "028ec7a0f6b843b0546b8a5d4adb4f43f4341fd2d6121897bcd9b8955cac0c31"
+    },
+    "scripts/download-tools.lock.json": {
+      "sha256": "7edad7b734fe743cfee9d6e7506370a956008e95aeb0aa8b3c87edfa5a1bc56f"
+    },
+    "scripts/prepare_download_tools.py": {
+      "sha256": "c82b0a6d4324aac4ca333bbbf2a149a2b6c901cf1dc152ded9a97877c8937067"
+    },
+    "scripts/prepare_android_build.dart": {
+      "sha256": "d93ebb142e20fe87d32793f4bb522faf1405a16bdf83a92109c457d70882323f"
+    },
+    ".github/workflows/mp3-android.yml": {
+      "sha256": "00ae0bc2bf682822a79594429cd88b5e5ff4ad4868bf56bdc0289c5368a48320"
+    },
+    ".github/workflows/mp3-windows.yml": {
+      "sha256": "37303d2b26bfb00ce9f0872ca8346c182910b4a7d15c6ddd89a92120162c8b7e"
+    },
+    "third_party/download_licenses/LIBWEBP-COPYING.txt": {
+      "sha256": "e293d1dddc9785200b1f58a4f5293543cf8566d9e0b8a3c02fad955035b19f42"
+    },
+    "third_party/download_licenses/LIBCXX-LICENSE.txt": {
+      "sha256": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b"
+    },
+    "lib/core/widgets/track_action_menu.dart": {
+      "contains": [
+        "download_mp3",
+        "showMp3DownloadDialog",
+        "Baixar MP3"
+      ]
+    },
+    "android/app/src/main/kotlin/com/zynk/zynk_music/MainActivity.kt": {
+      "contains": [
+        "NativeYoutubeDownloads(",
+        "downloads?.close()"
+      ]
+    },
+    "android/app/src/main/AndroidManifest.xml": {
+      "contains": [
+        "android:extractNativeLibs=\"true\""
+      ]
+    },
+    "android/app/build.gradle.kts": {
+      "contains": [
+        "proguard-download-runtime.pro",
+        "io.github.junkfood02.youtubedl-android:library:0.18.1",
+        "io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1",
+        "jniLibs.useLegacyPackaging = true",
+        "src/main/cpp/CMakeLists.txt"
+      ]
+    },
+    "backend/server.mjs": {
+      "contains": [
+        "import { createMp3DownloadHandler } from './mp3-download.mjs'",
+        "await handleMp3Download(req, res, url)"
+      ]
+    },
+    "scripts/inspect_android_runtime.py": {
+      "contains": [
+        "--require-compatible",
+        "libwebp.so",
+        "libc++_shared.so"
+      ]
+    }
+  }
+}

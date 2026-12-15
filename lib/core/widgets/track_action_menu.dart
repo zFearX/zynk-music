@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -225,11 +223,6 @@ Future<void> showTrackContextMenu(
         value: 'download_mp3',
         child: _CtxItem(Icons.download_rounded, 'Baixar MP3'),
       ),
-      if (Platform.isAndroid)
-        const PopupMenuItem(
-          value: 'download_diagnostics',
-          child: _CtxItem(Icons.bug_report_outlined, 'Copiar diagnóstico do download'),
-        ),
       if (playlistId != null) ...[
         const PopupMenuDivider(height: 8),
         const PopupMenuItem(
@@ -246,8 +239,6 @@ Future<void> showTrackContextMenu(
 
   if (!context.mounted || choice == null) return;
   switch (choice) {
-    case 'download_diagnostics':
-      await copyMp3Diagnostics(context);
     case 'download_mp3':
       await showMp3DownloadDialog(context, ref, track);
     case 'play':
@@ -397,15 +388,6 @@ Future<void> showTrackActionSheet(
                   showMp3DownloadDialog(context, ref, track);
                 },
               ),
-              if (Platform.isAndroid)
-                ListTile(
-                  leading: const Icon(Icons.bug_report_outlined),
-                  title: const Text('Copiar diagnóstico do download'),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    copyMp3Diagnostics(context);
-                  },
-                ),
               ListTile(
                 leading: const Icon(Icons.play_arrow_rounded),
                 title: const Text('Tocar agora'),
