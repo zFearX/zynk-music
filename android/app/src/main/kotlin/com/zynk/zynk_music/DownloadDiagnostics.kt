@@ -44,11 +44,15 @@ internal class DownloadDiagnostics(private val app: Context) {
     }
 
     fun stage(value: String) {
-        require(value.matches(Regex("[a-z_]{1,40}")))
         downloadFailureBoundary({
-        prefs.edit().putString("stage", value).putLong("time", System.currentTimeMillis()).commit()
-        Log.i("ZynkDownload", "stage=$value")
-        Unit
+            // Diagnostics must never abort a successful conversion or save.
+            if (DownloadDiagnosticStage.isValid(value)) {
+                prefs.edit().putString("stage", value).putLong("time", System.currentTimeMillis()).commit()
+                Log.i("ZynkDownload", "stage=$value")
+            } else {
+                Log.w("ZynkDownload", "Ignored invalid diagnostic stage")
+            }
+            Unit
         }, { error -> Log.w("ZynkDownload", "Could not record stage", error); Unit })
     }
 
