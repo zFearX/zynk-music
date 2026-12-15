@@ -382,6 +382,22 @@ class _YouTubeEmbedDockState extends ConsumerState<YouTubeEmbedDock> {
                                     ),
                                   ),
                                 ),
+                                Tooltip(
+                                  message: 'Fechar player',
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(6),
+                                    onTap: () => ref
+                                        .read(playerControllerProvider.notifier)
+                                        .closeYouTubeDock(),
+                                    child: const Padding(
+                                      padding: EdgeInsets.all(3),
+                                      child: Icon(
+                                        Icons.close_rounded,
+                                        size: 15,
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               ],
                             ),
                           ),

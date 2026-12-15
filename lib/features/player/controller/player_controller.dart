@@ -677,6 +677,18 @@ class PlayerController extends Notifier<PlayerState> {
     }
   }
 
+  /// Stops YouTube embed playback and dismisses the floating WebView dock
+  /// so the user can freely browse and search other tracks.
+  Future<void> closeYouTubeDock() async {
+    _ytCommands.add(const YouTubeEmbedCommand(type: YouTubeCommandType.pause));
+    state = state.copyWith(
+      clearActiveYouTubeVideoId: true,
+      isPlaying: false,
+      isResolvingYouTube: false,
+      playbackGeneration: state.playbackGeneration + 1,
+    );
+  }
+
   Future<void> seek(Duration position) async {
     state = state.copyWith(position: position);
     if (state.isUsingYouTubeEmbed) {
