@@ -9,6 +9,7 @@ on:
       - 'lib/core/widgets/mp3_download_dialog.dart'
       - 'lib/core/widgets/track_action_menu.dart'
       - 'test/mp3_download_test.dart'
+      - 'scripts/prepare_android_build.dart'
 permissions:
   contents: read
 jobs:
@@ -27,6 +28,7 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get --enforce-lockfile
+      - run: dart run scripts/prepare_android_build.dart
       - run: node --test backend/mp3-download.test.mjs
       - run: flutter test test/mp3_download_test.dart
       - run: flutter build apk --release --dart-define=ZYNK_BACKEND_URL=https://zynk-music.onrender.com

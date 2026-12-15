@@ -30,6 +30,7 @@ No Render, o serviço atual usa runtime Node, que não instala FFmpeg. Configure
 node --test backend/mp3-download.test.mjs
 flutter test test/mp3_download_test.dart
 flutter analyze
+dart run scripts/prepare_android_build.dart
 flutter run -d windows --dart-define=ZYNK_BACKEND_URL=http://127.0.0.1:8787
 flutter build windows --release --dart-define=ZYNK_BACKEND_URL=https://SEU-BACKEND
 flutter build apk --release --dart-define=ZYNK_BACKEND_URL=https://SEU-BACKEND
@@ -56,6 +57,7 @@ Os testes de backend substituem a execução das ferramentas para verificar cont
 - Extração real do YouTube: a fonte respondeu HTTP 429 (Too Many Requests), confirmado no log do yt-dlp. Não há download de faixas YouTube validado neste servidor. O app apresenta o limite da fonte como erro e permite tentar novamente mais tarde.
 - A interface da nova versão Windows ainda não foi validada: a versão instalada já estava aberta, e as versões compartilham a guarda de instância única. O app instalado não foi encerrado.
 - O build Android local foi bloqueado na conexão para baixar o Gradle. Foi adicionado um workflow GitHub Actions para compilar e disponibilizar um APK de teste, sem criar releases automaticamente.
+- O primeiro build limpo detectou uma incompatibilidade do WebView 1.1.3 com AGP 9: referência ao ProGuard legado. `scripts/prepare_android_build.dart` aplica a alteração conhecida nas duas referências do plugin após resolver as dependências e recusa versões/layouts desconhecidos. A mesma correção já existia no cache local; agora está registrada no build.
 - O projeto Android atualmente assina builds Release com chave de debug. O APK gerado em CI é para teste; para atualizar uma instalação existente, é necessário usar a mesma chave de assinatura dessa instalação.
 - Não foram alterados dados ou configuração do Supabase.
 
