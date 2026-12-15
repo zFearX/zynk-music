@@ -18,7 +18,7 @@ permissions:
 jobs:
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -35,10 +35,38 @@ jobs:
       - run: python3 scripts/prepare_download_tools.py --platform android --output android/app/src/main/res/raw
       - run: node --test backend/mp3-download.test.mjs
       - run: flutter test test/mp3_download_test.dart
+      - name: Test Android failure boundaries
+        working-directory: android
+        run: ./gradlew :app:testReleaseUnitTest
       - run: flutter build apk --release --dart-define=ZYNK_BACKEND_URL=https://zynk-music.onrender.com
       - uses: actions/upload-artifact@v4
         with:
           name: zynk-music-mp3-android
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
+          retention-days: 7
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run download engine on Android 16
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          ram-size: 2048M
+          heap-size: 256M
+          disable-animations: true
+          script: cd android && ./gradlew :app:connectedReleaseAndroidTest
+      - name: Preserve Android runtime reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zynk-mp3-android-runtime-reports
+          path: |
+            build/app/reports/
+            build/app/outputs/androidTest-results/
+          if-no-files-found: ignore
           retention-days: 7

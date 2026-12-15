@@ -15,6 +15,7 @@ android {
     }
 
     defaultConfig {
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.zynk.zynk_music"
         // You can update the following values to match your application needs.
@@ -36,6 +37,7 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+    testBuildType = "release"
     packaging {
         jniLibs.useLegacyPackaging = true
     }
@@ -52,6 +54,9 @@ flutter {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
     // ZYNK-GUARD: NÃO REMOVER. MediaSession + MediaStyle da notificação de playback.
