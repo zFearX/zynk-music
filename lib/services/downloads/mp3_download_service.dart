@@ -115,6 +115,11 @@ class Mp3DownloadService {
   }) async {
     void progress(double? value) => onProgress('Baixando áudio…', value);
     final uri = Uri.tryParse(track.sourceUri);
+    // Catalog/Spotify URLs can point to previews; creator URLs are originals.
+    final isCatalogPreview =
+        (track.source == MusicSource.catalog ||
+            track.source == MusicSource.spotify) &&
+        !track.id.startsWith('creator_');
     Uint8List? source;
     if (track.source == MusicSource.local) {
       onProgress('Lendo arquivo local…', null);
@@ -125,7 +130,8 @@ class Mp3DownloadService {
         throw const DownloadFailure('Limite por música: 32 MB.');
       }
       source = await file.readAsBytes();
-    } else if (uri != null &&
+    } else if (!isCatalogPreview &&
+        uri != null &&
         ['http', 'https'].contains(uri.scheme) &&
         ![
           'youtube.com',

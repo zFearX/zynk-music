@@ -55,7 +55,134 @@ class DeviceDownloaderSpy implements YoutubeDeviceDownloader {
   }
 }
 
+class CandidateBackend extends ZynkBackendService {
+  CandidateBackend(this.candidates);
+  final List<String> candidates;
+  int calls = 0;
+  int? requestedDurationMs;
+
+  @override
+  Future<List<String>> resolveYouTubeCandidates({
+    required String baseUrl,
+    required String title,
+    required String artist,
+    String album = '',
+    int durationMs = 0,
+  }) async {
+    calls++;
+    requestedDurationMs = durationMs;
+    return candidates;
+  }
+}
+
 void main() {
+  for (final source in [MusicSource.catalog, MusicSource.spotify]) {
+    test(
+      '$source preview URL resolves full audio instead of downloading the preview',
+      () async {
+        final device = DeviceDownloaderSpy();
+        final backend = CandidateBackend(['abcdefghijk']);
+        final service = Mp3DownloadService(
+          deviceDownloader: device,
+          client: MockClient(
+            (_) async => throw StateError('Preview URL must not be fetched'),
+          ),
+        );
+        addTearDown(service.cancel);
+        final result = await service.download(
+          track: track('https://preview.test/30-seconds.mp3')
+              .copyWith(source: source, durationMs: 202000),
+          baseUrl: 'https://backend.test',
+          backend: backend,
+          onProgress: (_, _) {},
+        );
+        expect(result, [0x49, 0x44, 0x33, 0]);
+        expect(backend.calls, 1);
+        expect(backend.requestedDurationMs, 202000);
+        expect(device.receivedId, 'abcdefghijk');
+      },
+    );
+  }
+
+  test('unresolved catalog audio fails without falling back to a 30-second preview', () async {
+    final device = DeviceDownloaderSpy();
+    final backend = CandidateBackend([]);
+    var previewRequests = 0;
+    final service = Mp3DownloadService(
+      deviceDownloader: device,
+      client: MockClient((_) async {
+        previewRequests++;
+        return http.Response.bytes([0x49, 0x44, 0x33, 0], 200);
+      }),
+    );
+    addTearDown(service.cancel);
+    await expectLater(
+      service.download(
+        track: track('https://preview.test/30-seconds.mp3')
+            .copyWith(source: MusicSource.catalog),
+        baseUrl: 'https://backend.test',
+        backend: backend,
+        onProgress: (_, _) {},
+      ),
+      throwsA(isA<DownloadFailure>()),
+    );
+    expect(previewRequests, 0);
+    expect(device.receivedId, isNull);
+  });
+
+  test(
+    'catalog preview uses the active full video without resolving again',
+    () async {
+      final device = DeviceDownloaderSpy();
+      final backend = CandidateBackend([]);
+      final service = Mp3DownloadService(
+        deviceDownloader: device,
+        client: MockClient(
+          (_) async => throw StateError('Preview URL must not be fetched'),
+        ),
+      );
+      addTearDown(service.cancel);
+      await service.download(
+        track: track('https://preview.test/30-seconds.mp3')
+            .copyWith(source: MusicSource.catalog),
+        activeVideoId: 'abcdefghijk',
+        baseUrl: 'https://backend.test',
+        backend: backend,
+        onProgress: (_, _) {},
+      );
+      expect(device.receivedId, 'abcdefghijk');
+      expect(backend.calls, 0);
+    },
+  );
+
+  test(
+    'creator audio retains its original direct file even with catalog source',
+    () async {
+      final backend = CandidateBackend([]);
+      final device = DeviceDownloaderSpy();
+      final service = Mp3DownloadService(
+        deviceDownloader: device,
+        client: MockClient((request) async {
+          expect(request.url.toString(), 'https://audio.test/original.mp3');
+          return http.Response.bytes([0x49, 0x44, 0x33, 1], 200);
+        }),
+      );
+      addTearDown(service.cancel);
+      expect(
+        await service.download(
+          track: track('https://audio.test/original.mp3')
+              .copyWith(id: 'creator_test', source: MusicSource.catalog),
+          baseUrl: 'https://backend.test',
+          backend: backend,
+          onProgress: (_, _) {},
+        ),
+        [0x49, 0x44, 0x33, 1],
+      );
+      expect(backend.calls, 0);
+      expect(device.receivedId, isNull);
+    },
+  );
+
   test('Windows and Android download on device without using the shared Render extraction route', () async {
     final device = DeviceDownloaderSpy();
     final service = Mp3DownloadService(
