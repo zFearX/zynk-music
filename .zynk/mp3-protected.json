@@ -8,7 +8,7 @@
       "sha256": "37ef074a4ec8f8f5866178e943f527a42e4de356c21cb359493eab853e00bb31"
     },
     "MP3_PROTECTION.md": {
-      "sha256": "2a335451c4bb75732c474e1a519f6f54cddacbf57b56244ff6378f26c7791f1f"
+      "sha256": "6ca062186365698c13fb841821c2c5327defbb97e472de0cefb693c92dfa33d5"
     },
     "scripts/mp3_guard.py": {
       "sha256": "f3eb8b5de8cc45c2cd123b8b8c9ea0a340801ef4584d6ab6f01a6ae95a2be9cd"
@@ -53,7 +53,7 @@
       "sha256": "d3fae9bd267624330f3a71abaf5570291c2ac568cfb803b8607443d92d03ad14"
     },
     "android/app/src/main/cpp/CMakeLists.txt": {
-      "sha256": "b474dd23b120e6807ce7909f3998de901cf886e257d92dae47285ef546d0e7fe"
+      "sha256": "3fb02ea94cfb44910266b484dc9b067aeea8cc92b384aa95d15dfc6aa6295464"
     },
     "android/app/src/main/cpp/DownloadRuntimeVersions.cmake": {
       "sha256": "e4c5312e935b256b4e0e40e95f0bbe7b94bcf857f0d5a3e9cc9b3e02afe73045"
