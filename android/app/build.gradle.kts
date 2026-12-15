@@ -37,6 +37,7 @@ android {
 
     buildTypes {
         release {
+            proguardFiles("proguard-download-runtime.pro")
             testProguardFiles("proguard-android-tests.pro")
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.

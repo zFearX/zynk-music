@@ -28,7 +28,7 @@ class DownloadRuntimeSmokeTest {
         assertTrue(work.mkdirs())
         try {
             bridge.initialize()
-            val version = YoutubeDL.execute(YoutubeDLRequest("").addOption("--version"))
+            val version = YoutubeDL.execute(YoutubeDLRequest("").addOption("--version"), "smoke-version", false, null)
             assertTrue(version.out.contains("2026.12.12"))
             val frames = 8000
             val wav = ByteBuffer.allocate(44 + frames * 2).order(ByteOrder.LITTLE_ENDIAN)
@@ -41,7 +41,7 @@ class DownloadRuntimeSmokeTest {
                 .addOption("--enable-file-urls").addOption("--ignore-config").addOption("-x")
                 .addOption("--audio-format", "mp3").addOption("--audio-quality", "192K")
                 .addOption("-o", File(work, "audio.%(ext)s").absolutePath)
-            YoutubeDL.execute(request, "smoke")
+            YoutubeDL.execute(request, "smoke", false, null)
             val output = File(work, "audio.mp3").readBytes()
             assertTrue(output.size > 1000)
             assertTrue(String(output.copyOfRange(0, 3)) == "ID3" || (output[0].toInt() and 255) == 255)
