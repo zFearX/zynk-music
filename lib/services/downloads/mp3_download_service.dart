@@ -8,17 +8,24 @@ import 'package:http/http.dart' as http;
 import '../../core/models/music_source.dart';
 import '../../core/models/track.dart';
 import '../sources/zynk_backend_service.dart';
+import 'device_youtube_downloader.dart';
 
 class Mp3DownloadService {
-  Mp3DownloadService({http.Client? client}) : _client = client ?? http.Client();
+  Mp3DownloadService({
+    http.Client? client,
+    YoutubeDeviceDownloader? deviceDownloader,
+  }) : _client = client ?? http.Client(),
+       _deviceDownloader = deviceDownloader ?? DeviceYoutubeDownloader();
 
   static const maxBytes = 32 * 1024 * 1024;
   final http.Client _client;
+  final YoutubeDeviceDownloader _deviceDownloader;
   bool _cancelled = false;
 
   void cancel() {
     _cancelled = true;
     _client.close();
+    _deviceDownloader.cancel();
   }
 
   void _checkCancelled() {
@@ -165,6 +172,21 @@ class Mp3DownloadService {
       );
     }
     onProgress('Preparando MP3 no servidor…', null);
+    if (_deviceDownloader.supported) {
+      onProgress('Baixando MP3 no seu aparelho', null);
+      try {
+        final bytes = await _deviceDownloader.download(videoId, progress);
+        _checkCancelled();
+        if (!isMp3(bytes)) {
+          throw const DownloadFailure('O download não retornou um MP3 válido.');
+        }
+        return bytes;
+      } on DeviceDownloadCancelled {
+        throw const DownloadCancelled();
+      } on DeviceDownloadException catch (error) {
+        throw DownloadFailure(error.message);
+      }
+    }
     return _read(
       http.Request(
         'POST',

@@ -6,6 +6,7 @@ import 'package:http/testing.dart';
 import 'package:zynk_music/core/models/music_source.dart';
 import 'package:zynk_music/core/models/track.dart';
 import 'package:zynk_music/services/downloads/mp3_download_service.dart';
+import 'package:zynk_music/services/downloads/device_youtube_downloader.dart';
 import 'package:zynk_music/services/sources/zynk_backend_service.dart';
 
 Track track(String uri) => Track(
@@ -20,9 +21,63 @@ Track track(String uri) => Track(
   addedAt: DateTime(2026),
 );
 
+class NoDeviceDownloader implements YoutubeDeviceDownloader {
+  @override
+  bool get supported => false;
+  @override
+  void cancel() {}
+  @override
+  Future<Uint8List> download(String videoId, void Function(double?) progress) =>
+      throw UnimplementedError();
+}
+
+Mp3DownloadService serverService({http.Client? client}) =>
+    Mp3DownloadService(client: client, deviceDownloader: NoDeviceDownloader());
+
+class DeviceDownloaderSpy implements YoutubeDeviceDownloader {
+  String? receivedId;
+  bool cancelled = false;
+  @override
+  bool get supported => true;
+  @override
+  void cancel() {
+    cancelled = true;
+  }
+
+  @override
+  Future<Uint8List> download(
+    String videoId,
+    void Function(double?) progress,
+  ) async {
+    receivedId = videoId;
+    progress(0.5);
+    return Uint8List.fromList([0x49, 0x44, 0x33, 0]);
+  }
+}
+
 void main() {
-  test('downloads the exact YouTube ID and validates MP3 output', () async {
+  test('Windows and Android download on device without using the shared Render extraction route', () async {
+    final device = DeviceDownloaderSpy();
     final service = Mp3DownloadService(
+      deviceDownloader: device,
+      client: MockClient(
+        (_) async =>
+            throw StateError('Shared server must not receive the download'),
+      ),
+    );
+    final result = await service.download(
+      track: track('youtube:video:abcdefghijk'),
+      baseUrl: 'https://backend.test',
+      backend: ZynkBackendService(),
+      onProgress: (_, _) {},
+    );
+    expect(result, [0x49, 0x44, 0x33, 0]);
+    expect(device.receivedId, 'abcdefghijk');
+    service.cancel();
+    expect(device.cancelled, true);
+  });
+  test('downloads the exact YouTube ID and validates MP3 output', () async {
+    final service = serverService(
       client: MockClient((request) async {
         expect(request.method, 'POST');
         expect(request.url.queryParameters['videoId'], 'abcdefghijk');
@@ -44,7 +99,7 @@ void main() {
   test(
     'rejects a successful HTML response instead of saving a fake MP3',
     () async {
-      final service = Mp3DownloadService(
+      final service = serverService(
         client: MockClient(
           (_) async => http.Response('<html>oops</html>', 200),
         ),
@@ -66,7 +121,7 @@ void main() {
     'converts non-MP3 direct audio and propagates backend diagnostics',
     () async {
       var requests = 0;
-      final service = Mp3DownloadService(
+      final service = serverService(
         client: MockClient((request) async {
           requests++;
           if (requests == 1) return http.Response('RIFFfake', 200);
@@ -96,7 +151,7 @@ void main() {
   );
 
   test('cancellation prevents requests', () async {
-    final service = Mp3DownloadService(
+    final service = serverService(
       client: MockClient((_) async => throw StateError('unexpected request')),
     );
     service.cancel();

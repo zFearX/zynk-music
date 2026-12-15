@@ -20,6 +20,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
 
     private val CHANNEL = "zynk/playback"
+    private var downloads: NativeYoutubeDownloads? = null
     private lateinit var receiver: BroadcastReceiver
     private var channel: MethodChannel? = null
     private var playbackService: ZynkPlaybackService? = null
@@ -41,6 +42,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        downloads = NativeYoutubeDownloads(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
 
         val i = Intent(this, ZynkPlaybackService::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -141,6 +143,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        downloads?.close()
         try { unregisterReceiver(receiver) } catch (_: Exception) {}
         if (isBound) {
             try { unbindService(serviceConnection) } catch (_: Exception) {}

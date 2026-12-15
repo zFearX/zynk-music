@@ -55,3 +55,7 @@ backend/backups.json
 dist/
 
 backend/social.json
+
+# Generated, checksum-verified native download engine.
+android/app/src/main/res/raw/zynk_ytdlp_engine
+android/app/src/main/assets/zynk-download-licenses/

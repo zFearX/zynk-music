@@ -36,6 +36,9 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+    packaging {
+        jniLibs.useLegacyPackaging = true
+    }
 }
 
 kotlin {
@@ -49,6 +52,8 @@ flutter {
 }
 
 dependencies {
+    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
+    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
     // ZYNK-GUARD: NÃO REMOVER. MediaSession + MediaStyle da notificação de playback.
     implementation("androidx.media:media:1.7.0")
 }
