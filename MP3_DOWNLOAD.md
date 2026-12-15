@@ -1,77 +1,66 @@
 # Download MP3
 
-Implementado nos menus de faixa do Windows (botão direito) e Android (opções), incluindo as opções de “Tocando agora”. Escolha **Baixar MP3**, aguarde a preparação e escolha o destino no seletor nativo. Cancelar interrompe a conexão e a conversão; cancelar o seletor não salva o arquivo. Downloads são individuais, com um diálogo por vez. Mantenha o app aberto durante o download.
+Escolha **Baixar MP3** no menu da faixa (bot�o direito no Windows, op��es no Android) ou nas op��es de Tocando agora. Aguarde a prepara��o e escolha o destino no seletor nativo. Mantenha o aplicativo aberto. O arquivo salvo pode ser aberto por outros players.
 
-Arquivos MP3 locais ou de links diretos são copiados. Outros formatos são enviados ao backend para conversão. Faixas YouTube usam seu ID; faixas de catálogo usam o mesmo resolvedor de candidatos do player. Quando a faixa já está tocando, é usado o vídeo ativo. O arquivo é independente do aplicativo e pode ser aberto por outros players.
+## Corre��o do HTTP 429
 
-## Backend
+O Render recebeu HTTP 429 do YouTube ao obter a p�gina do v�deo. Testar a API do player diretamente com `youtube:player_skip=webpage` tamb�m falhou, com HTTP 403. Esses resultados foram observados nos logs reais do servidor; trocar apenas os par�metros do extrator n�o resolveu o bloqueio.
 
-O recurso exige atualizar o servidor e recompilar o aplicativo. O backend antigo responderá 404; instalar apenas o APK/EXE não habilita a conversão.
+No Windows e Android, o novo cliente executa a extra��o e a convers�o no pr�prio dispositivo. A requisi��o do �udio n�o passa pelo IP compartilhado do Render. O backend continua fornecendo os candidatos para faixas de cat�logo e convertendo arquivos locais/links diretos em outros formatos. MP3 local ou direto � copiado. Outras plataformas mant�m o endpoint anterior do servidor.
 
-- Node 22.16.0, yt-dlp 2026.12.12 com extras `default`, FFmpeg/ffprobe (incluídos pelo Dockerfile).
-- Flutter/Dart e dependências de cliente permanecem em `pubspec.lock`; é usada a API estática do file_picker 13.5.0 já instalada.
-- Em instalação nativa, FFmpeg/ffprobe e yt-dlp devem estar no PATH do processo. Alternativamente configure `FFMPEG_PATH` com o caminho completo do ffmpeg e `YT_DLP_PATH` com o caminho completo do yt-dlp **executável**, sem aspas no valor e sem argumentos extras. O ffprobe deve ficar ao lado do ffmpeg.
-- Limite: 32 MB por arquivo; vídeos YouTube até 20 minutos, sem transmissões ao vivo. Conversões com até 180 segundos por processo; dois trabalhos simultâneos no servidor. Arquivos temporários são removidos ao concluir, falhar ou cancelar. Não há retomada após fechar o aplicativo.
-- O seletor nativo grava o arquivo no destino escolhido, sem exigir permissão ampla de armazenamento no Android. O cliente mantém até 32 MB em memória para salvar usando o seletor existente.
-- Downloads do YouTube dependem da disponibilidade do vídeo e das respostas do serviço. Erros de extração, servidor ocupado e ferramentas ausentes são apresentados no app. Não há fallback para previews curtos ou arquivos com extensão falsa.
+O download usa o ID da faixa YouTube ou o v�deo ativo do player; faixas de cat�logo usam o resolvedor existente. N�o coleta cookies do navegador nem usa servi�os de convers�o externos. O pr�prio YouTube ainda pode recusar uma conex�o ou v�deo: isso � reportado sem salvar um arquivo parcial.
 
-### Docker (na raiz do projeto)
+## Componentes e limites
 
-```powershell
-docker build -f backend/Dockerfile.mp3 -t zynk-music-mp3 .
-docker run --rm -p 8787:8787 --env-file backend/.env zynk-music-mp3
-```
+- Flutter 3.50.2 e depend�ncias do `pubspec.lock`.
+- yt-dlp 2026.12.12; Windows: QuickJS-NG 0.18.0 e FFmpeg 9.1. Android: library/ffmpeg 0.18.1, com o motor yt-dlp fixado no build.
+- URLs oficiais e hashes SHA256 em `scripts/download-tools.lock.json`. `scripts/prepare_download_tools.py` verifica cada arquivo antes de empacotar. Licen�as acompanham os componentes.
+- At� 32 MB por arquivo, v�deos de at� 20 minutos, sem lives; um di�logo por vez e quatro minutos por extra��o no dispositivo.
+- Cancelar interrompe o trabalho. Tempor�rios do download s�o removidos ap�s sucesso/falha/cancelamento; n�o h� retomada ao fechar o app.
+- O seletor do sistema salva no destino escolhido sem permiss�o ampla de armazenamento Android. O cliente mant�m at� 32 MB em mem�ria para salvar.
+- No Windows, mantenha a pasta `tools` junto do execut�vel. Execut�vel isolado exibe erro de instala��o incompleta.
 
-No Render, o serviço atual usa runtime Node, que não instala FFmpeg. Configure um serviço Docker usando `backend/Dockerfile.mp3`, com contexto na raiz do repositório, e preserve as mesmas variáveis de ambiente. O serviço precisa permitir tráfego de saída para as fontes de áudio. Não foi feito deploy automaticamente.
+## Build reproduz�vel
 
-### Compilar e validar
+Na raiz do projeto, com Python 3 e Flutter 3.50.2 instalados:
 
 ```powershell
+flutter pub get --enforce-lockfile
 node --test backend/mp3-download.test.mjs
 flutter test test/mp3_download_test.dart
-flutter analyze
+
+flutter build windows --release --dart-define=ZYNK_BACKEND_URL=https://zynk-music.onrender.com
+python scripts/prepare_download_tools.py --platform windows --output build/windows/x64/runner/Release/tools
+
 dart run scripts/prepare_android_build.dart
-flutter run -d windows --dart-define=ZYNK_BACKEND_URL=http://127.0.0.1:8787
-flutter build windows --release --dart-define=ZYNK_BACKEND_URL=https://SEU-BACKEND
-flutter build apk --release --dart-define=ZYNK_BACKEND_URL=https://SEU-BACKEND
+python scripts/prepare_download_tools.py --platform android --output android/app/src/main/res/raw
+flutter build apk --release --dart-define=ZYNK_BACKEND_URL=https://zynk-music.onrender.com
 ```
 
-No celular use o endereço HTTPS do backend; `127.0.0.1` aponta para o próprio celular.
+Distribua todo o diret�rio Release do Windows. N�o distribua apenas o EXE. Os workflows `.github/workflows/mp3-windows.yml` e `mp3-android.yml` executam esses passos.
 
-### Conferência manual
+O script Android aplica a corre��o conhecida de duas refer�ncias ProGuard no plugin WebView 1.1.3 ap�s resolver as depend�ncias; recusa vers�es/layouts desconhecidos. O projeto usa assinatura de debug para Release: o APK gerado � para teste. Atualizar uma instala��o existente exige a mesma chave dessa instala��o. N�o desinstale uma vers�o existente sem preservar seus dados.
 
-1. Baixe uma faixa, escolha a pasta e abra o MP3 em outro player; confira duração e áudio.
-2. Repita com arquivo WAV local e link direto de áudio, verificando a conversão.
-3. Cancele durante a preparação e durante a transferência; confirme que não foi salvo arquivo parcial.
-4. Cancele o seletor e confira a mensagem de cancelamento.
-5. Repita no Android físico, salvando em Downloads pelo seletor do sistema.
+## Valida��o observada
 
-Os testes de backend substituem a execução das ferramentas para verificar contrato HTTP, parâmetros, cancelamento, concorrência e limpeza. Eles não comprovam extração real no YouTube nem funcionamento do seletor em um dispositivo.
+- Commit da implementa��o nativa: `11f85930d8fe4e4f4f0404294d81f995afc34cf5`.
+- Nove testes de backend e seis testes Flutter passaram. O teste do caminho nativo verifica que o cliente n�o solicita a extra��o ao Render; esse teste n�o prova acesso real ao YouTube.
+- Windows compilado localmente e no GitHub Actions, run `49432116508`. O CI executou yt-dlp e QuickJS e gerou um MP3 sint�tico com FFmpeg, inspecionado com ffprobe.
+- Android compilado no GitHub Actions, run `49432116493`; APK universal de 192.580.151 bytes, incluindo os motores nativos. ZIP conferido com SHA256 `460f8c726495b4e06e852303c54ed12d39ffffbbcf92523439e01fe6107f7b39`; recurso yt-dlp e bibliotecas nativas presentes. Ainda sem execu��o em celular f�sico nesta sess�o.
+- ZIP Windows de 129.543.132 bytes conferido com SHA256 `14872e81766a4ab20df41e091f186892a480ca03dff6394fde56a36241494279`.
+- Convers�o no Render j� verificada: WAV sint�tico de um segundo retornou HTTP 200, audio/mpeg e MP3 de 10.701 bytes, salvo no PC. Isso n�o comprova download de uma faixa YouTube.
+- Extra��o online pelo novo aplicativo permanece pendente de teste real. A vers�o instalada mant�m uma trava de inst�ncia �nica; o controle remoto n�o conseguiu encerr�-la/iniciar a vers�o nova. Foi solicitado abrir manualmente a vers�o de teste.
+- N�o foram alterados dados ou configura��es do Supabase.
 
-## Validação
+## Confer�ncia no dispositivo
 
-- Windows Release compilado; bundle completo em `dist/zynk-music-mp3-windows.zip` (34 entradas, incluindo EXE, DLLs e assets).
-- Testes: 9 do backend passaram; 5 do cliente passaram; análise Dart dos arquivos alterados sem problemas.
-- Backend publicado em `https://zynk-music.onrender.com`. `GET /api/download/status` confirmou FFmpeg e yt-dlp disponíveis.
-- Conversão real no Render: WAV sintético de um segundo enviado ao endpoint; resposta HTTP 200, `audio/mpeg`, MP3 de 10.701 bytes com cabeçalho ID3. Arquivo salvo pelo navegador no PC.
-- Extração real do YouTube: a fonte respondeu HTTP 429 (Too Many Requests), confirmado no log do yt-dlp. Não há download de faixas YouTube validado neste servidor. O app apresenta o limite da fonte como erro e permite tentar novamente mais tarde.
-- A interface da nova versão Windows ainda não foi validada: a versão instalada já estava aberta, e as versões compartilham a guarda de instância única. O app instalado não foi encerrado.
-- O build Android local foi bloqueado na conexão para baixar o Gradle. Foi adicionado um workflow GitHub Actions para compilar e disponibilizar um APK de teste, sem criar releases automaticamente.
-- O primeiro build limpo detectou uma incompatibilidade do WebView 1.1.3 com AGP 9: referência ao ProGuard legado. `scripts/prepare_android_build.dart` aplica a alteração conhecida nas duas referências do plugin após resolver as dependências e recusa versões/layouts desconhecidos. A mesma correção já existia no cache local; agora está registrada no build.
-- O projeto Android atualmente assina builds Release com chave de debug. O APK gerado em CI é para teste; para atualizar uma instalação existente, é necessário usar a mesma chave de assinatura dessa instalação.
-- Não foram alterados dados ou configuração do Supabase.
+1. Abra a vers�o nova, escolha uma faixa online e selecione Baixar MP3.
+2. Salve com um nome novo, abra em outro player e confira dura��o e �udio.
+3. Cancele outro download durante a prepara��o/transfer�ncia e confira a aus�ncia de arquivo parcial.
+4. Repita no Android f�sico usando o seletor do sistema.
 
-## Estado dos arquivos locais
+## Ambiente local
 
-O cache original do SDK Flutter não permitia escrita. A validação usou `C:\workspace\zynk-toolchain\flutter` com cache próprio e junctions de leitura para os artefatos já instalados. O SDK original foi preservado. O build Windows copiado foi preservado em `build/windows/x64-before-mp3` antes da geração limpa.
+Os arquivos do projeto ficam em `C:\workspace\zynk_music`. O SDK Flutter original foi preservado; a valida��o local usa o cache separado em `C:\workspace\zynk-toolchain\flutter`. O build Windows antigo foi preservado em `build/windows/x64-before-mp3`.
 
-A publicação usa o conector GitHub: a conexão Git pelo terminal com `github.com:443` é bloqueada neste ambiente. Somente arquivos do recurso MP3 são publicados. No servidor principal, a integração é aplicada sobre a versão já pública, com apenas import, criação do handler e chamada da rota; outras alterações locais do usuário permanecem fora desses commits.
-
-## Pacotes gerados e última conferência
-
-- Windows: `dist/zynk-music-mp3-windows.zip`, compilado e com os arquivos necessários conferidos.
-- Android: `dist/zynk-music-mp3-android.apk`, compilado no GitHub Actions (run 49426152541, commit 9e06eb2b1b1bcc0898876a63176665c64253dded). O build e upload terminaram com sucesso. APK de 85.154.075 bytes; manifesto, assets Flutter, MainActivity e ZynkPlaybackService presentes.
-- ZIP Android conferido contra o SHA256 informado pelo GitHub: `80d5b4a72fae715394fbc77225a66398e2ae5eb893eade25a125c4fdd1000674`.
-- APK de teste: segue a configuração de assinatura de debug existente no projeto. Atualização de uma instalação existente exige a mesma chave da instalação.
-- Não houve teste em celular físico: o ADB não conseguiu iniciar nesta sessão. A interface nativa de download no Windows também permanece sem validação manual.
-- Backend ativo no Render: commit 74fec21474de0c29dfc7efeb51b10c2889acd182. Conversão real WAV→MP3 e salvamento pelo navegador verificados; extração YouTube recebeu HTTP 429 da fonte e permanece bloqueada nesse teste.
+A publica��o � feita pelo conector GitHub porque o terminal n�o alcan�a GitHub:443 neste ambiente. Apenas arquivos do recurso MP3 s�o publicados; as demais altera��es locais do usu�rio s�o preservadas. No servidor principal, a integra��o p�blica cont�m somente import, cria��o do handler e chamada da rota. O Render permanece no runtime Node existente com ferramentas dispon�veis; n�o foi migrado para Docker.
