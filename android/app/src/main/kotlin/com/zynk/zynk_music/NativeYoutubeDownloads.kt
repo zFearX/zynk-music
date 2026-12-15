@@ -68,6 +68,7 @@ class NativeYoutubeDownloads(context: Context, messenger: BinaryMessenger) {
         YoutubeDL.init(app)
         diagnostics.stage("initializing_ffmpeg")
         FFmpeg.init(app)
+        installCompatibleCodecs()
         diagnostics.stage("installing_engine")
         // Replace only our bundled engine when its pinned version changes.
         val engineDir = File(app.noBackupFilesDir, "${YoutubeDL.baseName}/${YoutubeDL.ytdlpDirName}")
@@ -85,6 +86,21 @@ class NativeYoutubeDownloads(context: Context, messenger: BinaryMessenger) {
             prefs.edit().putString("sha256", expected).apply()
         }
         initialized = true
+    }
+
+    private fun installCompatibleCodecs() {
+        diagnostics.stage("repairing_ffmpeg_runtime")
+        val source = File(app.applicationInfo.nativeLibraryDir)
+        val destination = File(app.noBackupFilesDir, "youtubedl-android/packages/ffmpeg/usr/lib")
+        check(destination.isDirectory) { "FFmpeg runtime directory is missing" }
+        // Replace only our app-private extracted runtime. The APK/NDK stay intact.
+        for (name in listOf("libc++_shared.so", "libsharpyuv.so", "libwebp.so", "libwebpdecoder.so", "libwebpdemux.so", "libwebpmux.so")) {
+            val input = File(source, name)
+            check(input.isFile && input.length() > 0) { "Missing packaged download dependency: $name" }
+            val partial = File(destination, "zynk-$name.part")
+            input.inputStream().use { src -> partial.outputStream().use { dst -> src.copyTo(dst) } }
+            check(partial.renameTo(File(destination, name))) { "Could not install download dependency: $name" }
+        }
     }
 
     private fun cancel(job: Job) {

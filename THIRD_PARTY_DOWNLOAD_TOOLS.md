@@ -1,5 +1,11 @@
 # Download engine components
 
+Android FFmpeg compatibility: libwebp 1.6.0 is rebuilt from official commit
+`4fa21912338357f89e4fd51cf2368325b59e9bd9` with 16 KB ELF alignment. The NDK C++
+shared runtime is packaged and copied with the rebuilt codecs into the app-private
+FFmpeg runtime. Source/build pin: `android/app/src/main/cpp/DownloadRuntimeVersions.cmake`.
+libwebp and LLVM libc++ license texts are included in `third_party/download_licenses`.
+
 The download runs on the user's device. No browser cookies are collected or uploaded.
 Versions, official URLs and SHA256 checksums are pinned in `scripts/download-tools.lock.json`.
 
