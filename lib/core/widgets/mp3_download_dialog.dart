@@ -13,6 +13,18 @@ import '../models/track.dart';
 
 bool _downloadDialogOpen = false;
 
+Future<void> copyMp3Diagnostics(BuildContext context) async {
+  final diagnostic = await DeviceYoutubeDownloader.androidDiagnostics();
+  await Clipboard.setData(ClipboardData(text: diagnostic));
+  if (context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Diagnóstico copiado. Cole na conversa de suporte.'),
+      ),
+    );
+  }
+}
+
 Future<void> showMp3DownloadDialog(
   BuildContext context,
   WidgetRef ref,
