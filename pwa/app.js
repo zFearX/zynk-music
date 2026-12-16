@@ -13,6 +13,7 @@
     arrowUp: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>',
     arrowDown: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>',
     trash: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>',
+    closeSm: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
   };
 
   const STORAGE_KEYS = {
@@ -63,6 +64,7 @@
     openPlaylistId: null,
     libTab: 'playlists',
     reorderingPlaylists: false,
+    reorderingPlaylistTracks: false,
     playEvents: loadJson(STORAGE_KEYS.playEvents, []),
     recapAccSec: 0,
     recapTrackId: null,
@@ -971,12 +973,12 @@
   }
 
   // --- RENDER TRACK ROW ---
-  function renderTrackList(container, tracks, { playlistId = null } = {}) {
+  function renderTrackList(container, tracks, { playlistId = null, reorderMode = false } = {}) {
     if (!tracks || tracks.length === 0) {
       container.innerHTML = '<div class="empty-card">Nenhuma música por aqui ainda.</div>';
       return;
     }
-    container.innerHTML = tracks.map((t) => {
+    container.innerHTML = tracks.map((t, idx) => {
       const playing = state.currentTrack && state.currentTrack.id === t.id;
       const liked = isLiked(t.id);
       return `
@@ -987,11 +989,17 @@
             <span class="track-artist">${esc(t.artist)}</span>
           </div>
           <div class="track-actions">
-            <button type="button" class="icon-btn sm ${liked ? 'is-active' : ''}" data-action="like" aria-label="Curtir">${liked ? ICONS.heartFilled : ICONS.heart}</button>
-            ${playlistId
-              ? `<button type="button" class="icon-btn sm" data-action="remove" aria-label="Remover da playlist" title="Remover da playlist">${ICONS.minus}</button>`
-              : `<button type="button" class="icon-btn sm" data-action="addpl" aria-label="Adicionar à playlist" title="Adicionar à playlist">${ICONS.plus}</button>`
-            }
+            ${reorderMode && playlistId ? `
+              <button type="button" class="icon-btn sm" data-action="move-up" ${idx === 0 ? 'disabled' : ''} aria-label="Mover para cima">${ICONS.arrowUp}</button>
+              <button type="button" class="icon-btn sm" data-action="move-down" ${idx === tracks.length - 1 ? 'disabled' : ''} aria-label="Mover para baixo">${ICONS.arrowDown}</button>
+              <button type="button" class="icon-btn sm" data-action="remove" aria-label="Remover da playlist" title="Remover da playlist">${ICONS.minus}</button>
+            ` : `
+              <button type="button" class="icon-btn sm ${liked ? 'is-active' : ''}" data-action="like" aria-label="Curtir">${liked ? ICONS.heartFilled : ICONS.heart}</button>
+              ${playlistId
+                ? `<button type="button" class="icon-btn sm" data-action="remove" aria-label="Remover da playlist" title="Remover da playlist">${ICONS.minus}</button>`
+                : `<button type="button" class="icon-btn sm" data-action="addpl" aria-label="Adicionar à playlist" title="Adicionar à playlist">${ICONS.plus}</button>`
+              }
+            `}
           </div>
         </div>`;
     }).join('');
@@ -1006,11 +1014,25 @@
           if (act === 'like') toggleLikeTrack(track);
           else if (act === 'addpl') openAddToPlaylistModal(track);
           else if (act === 'remove' && playlistId) removeTrackFromPlaylist(playlistId, track.id);
+          else if (act === 'move-up' && playlistId) moveTrackInPlaylist(playlistId, idx, idx - 1);
+          else if (act === 'move-down' && playlistId) moveTrackInPlaylist(playlistId, idx, idx + 1);
           return;
         }
         playTrack(track, tracks);
       });
     });
+  }
+
+  function moveTrackInPlaylist(playlistId, fromIdx, toIdx) {
+    const pl = state.playlists.find((p) => p.id === playlistId);
+    if (!pl || !Array.isArray(pl.trackIds)) return;
+    if (toIdx < 0 || toIdx >= pl.trackIds.length) return;
+    const [moved] = pl.trackIds.splice(fromIdx, 1);
+    pl.trackIds.splice(toIdx, 0, moved);
+    saveJson(STORAGE_KEYS.playlists, state.playlists);
+    renderHome();
+    renderLibrary();
+    scheduleCloudUpload();
   }
 
   function renderAllListsHighlight() {
@@ -1294,19 +1316,65 @@
   }
 
   // --- SEARCH ---
+  function normalizeHistoryEntry(item) {
+    if (typeof item === 'string') {
+      return { query: item, label: item, imageUrl: '/assets/zynk_icon.png', type: 'track', artistId: '' };
+    }
+    return {
+      query: item.query || item.label || '',
+      label: item.label || item.query || '',
+      imageUrl: item.imageUrl || '/assets/zynk_icon.png',
+      type: item.type === 'artist' ? 'artist' : 'track',
+      artistId: item.artistId || '',
+    };
+  }
+
+  function saveSearchHistoryEntry(entry) {
+    const norm = normalizeHistoryEntry(entry);
+    if (!norm.label) return;
+    const key = norm.label.toLowerCase();
+    const list = state.searchHistory.map(normalizeHistoryEntry).filter((x) => x.label.toLowerCase() !== key && x.query.toLowerCase() !== norm.query.toLowerCase());
+    state.searchHistory = [norm, ...list].slice(0, 10);
+    saveJson(STORAGE_KEYS.history, state.searchHistory);
+    renderSearchHistory();
+  }
+
   function renderSearchHistory() {
     const block = document.getElementById('search-history-block');
     const wrap = document.getElementById('search-history-chips');
-    if (state.searchHistory.length === 0) {
+    const items = (state.searchHistory || []).map(normalizeHistoryEntry).filter((x) => x.label);
+    if (items.length === 0) {
       block.hidden = true;
       return;
     }
     block.hidden = false;
-    wrap.innerHTML = state.searchHistory.map((q) => `<button type="button" class="chip">${esc(q)}</button>`).join('');
-    wrap.querySelectorAll('.chip').forEach((c) => {
-      c.addEventListener('click', () => {
-        document.getElementById('search-input').value = c.textContent;
-        runSearch(c.textContent);
+    wrap.innerHTML = items.map((item, idx) => `
+      <div class="chip" data-hist-idx="${idx}" role="button" tabindex="0">
+        <img class="chip-thumb ${item.type === 'artist' ? 'is-artist' : 'is-track'}" src="${esc(item.imageUrl)}" alt="" loading="lazy" />
+        <span class="chip-label">${esc(item.label)}</span>
+        <button type="button" class="chip-remove" data-hist-del="${idx}" aria-label="Remover">${ICONS.closeSm}</button>
+      </div>`).join('');
+
+    wrap.querySelectorAll('[data-hist-idx]').forEach((el) => {
+      const idx = Number(el.dataset.histIdx);
+      const item = items[idx];
+      el.addEventListener('click', (e) => {
+        const del = e.target.closest('[data-hist-del]');
+        if (del) {
+          e.stopPropagation();
+          items.splice(idx, 1);
+          state.searchHistory = items;
+          saveJson(STORAGE_KEYS.history, state.searchHistory);
+          renderSearchHistory();
+          return;
+        }
+        if (item.type === 'artist' && item.artistId) {
+          openArtistProfile({ id: item.artistId, name: item.label });
+        } else {
+          document.getElementById('search-input').value = item.query;
+          document.getElementById('search-clear-btn').hidden = false;
+          runSearch(item.query);
+        }
       });
     });
   }
@@ -1314,9 +1382,6 @@
   async function runSearch(query) {
     const q = (query || '').trim();
     if (!q) return;
-    state.searchHistory = [q, ...state.searchHistory.filter((x) => x.toLowerCase() !== q.toLowerCase())].slice(0, 8);
-    saveJson(STORAGE_KEYS.history, state.searchHistory);
-    renderSearchHistory();
 
     const status = document.getElementById('search-status');
     const topArtistEl = document.getElementById('search-top-artist');
@@ -1331,6 +1396,26 @@
       if (!resp.ok) throw new Error();
       const data = await resp.json();
       const tracks = data.tracks || [];
+
+      if (data.topArtist && data.topArtist.name) {
+        saveSearchHistoryEntry({
+          query: q,
+          label: data.topArtist.name,
+          imageUrl: data.topArtist.pictureUrl || (tracks[0] && tracks[0].artworkUrl) || '/assets/zynk_icon.png',
+          type: 'artist',
+          artistId: data.topArtist.id || '',
+        });
+      } else if (tracks.length > 0) {
+        saveSearchHistoryEntry({
+          query: q,
+          label: tracks[0].title || q,
+          imageUrl: tracks[0].artworkUrl || '/assets/zynk_icon.png',
+          type: 'track',
+        });
+      } else {
+        saveSearchHistoryEntry({ query: q, label: q, imageUrl: '/assets/zynk_icon.png', type: 'track' });
+      }
+
       status.hidden = tracks.length > 0;
       if (tracks.length === 0) {
         status.textContent = `Nenhum resultado encontrado para "${q}".`;
@@ -1385,9 +1470,9 @@
 
     const grid = document.getElementById('lib-playlists-grid');
     const reorderBtn = document.getElementById('reorder-playlists-btn');
-    reorderBtn.hidden = !(state.libTab === 'playlists' && state.playlists.length > 1);
+    reorderBtn.hidden = !(state.libTab === 'playlists' && state.playlists.length > 0);
     reorderBtn.classList.toggle('is-active', state.reorderingPlaylists);
-    reorderBtn.textContent = state.reorderingPlaylists ? 'Concluir' : 'Ordem';
+    reorderBtn.textContent = state.reorderingPlaylists ? 'Concluir ordem' : 'Reordenar';
 
     if (state.playlists.length === 0) {
       grid.className = 'playlist-grid';
@@ -1443,6 +1528,7 @@
 
   function openPlaylist(id) {
     state.openPlaylistId = id;
+    state.reorderingPlaylistTracks = false;
     renderLibrary();
   }
 
@@ -1460,6 +1546,7 @@
       <div class="row-gap">
         <button type="button" class="pill-btn primary sm" id="pl-play-btn">${ICONS.play}<span>Tocar</span></button>
         <button type="button" class="pill-btn secondary sm" id="pl-shuffle-btn">${ICONS.shuffle}<span>Aleatório</span></button>
+        ${list.length > 1 ? `<button type="button" class="pill-btn ${state.reorderingPlaylistTracks ? 'primary' : 'secondary'} sm" id="pl-reorder-btn">${state.reorderingPlaylistTracks ? 'Concluir ordem' : 'Reordenar'}</button>` : ''}
         <button type="button" class="pill-btn secondary sm" id="pl-rename-btn">Renomear</button>
         <button type="button" class="pill-btn danger sm" id="pl-del-btn">Excluir</button>
       </div>`;
@@ -1472,6 +1559,13 @@
       const shuffled = [...list].sort(() => Math.random() - 0.5);
       playTrack(shuffled[0], shuffled);
     });
+    const plReorderBtn = document.getElementById('pl-reorder-btn');
+    if (plReorderBtn) {
+      plReorderBtn.addEventListener('click', () => {
+        state.reorderingPlaylistTracks = !state.reorderingPlaylistTracks;
+        renderPlaylistDetail(pl);
+      });
+    }
     document.getElementById('pl-rename-btn').addEventListener('click', () => {
       const nextName = window.prompt('Novo nome da playlist:', pl.name);
       if (!nextName || !nextName.trim()) return;
@@ -1492,7 +1586,10 @@
       toast('Playlist excluída.');
     });
 
-    renderTrackList(document.getElementById('playlist-detail-tracks'), list, { playlistId: pl.id });
+    renderTrackList(document.getElementById('playlist-detail-tracks'), list, {
+      playlistId: pl.id,
+      reorderMode: state.reorderingPlaylistTracks,
+    });
   }
 
   async function importPlaylistPrompt() {
@@ -2117,6 +2214,10 @@
   document.getElementById('new-playlist-btn').addEventListener('click', createPlaylistPrompt);
   document.getElementById('import-playlist-btn').addEventListener('click', importPlaylistPrompt);
   document.getElementById('reorder-playlists-btn').addEventListener('click', () => {
+    if (state.playlists.length < 2) {
+      toast('Crie pelo menos 2 playlists para alterar a ordem.');
+      return;
+    }
     state.reorderingPlaylists = !state.reorderingPlaylists;
     renderLibrary();
   });

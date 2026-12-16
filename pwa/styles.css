@@ -837,7 +837,11 @@ p { margin: 0; }
 
 .chip-wrap { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip {
-  padding: 8px 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 5px 10px 5px 5px;
   border-radius: 999px;
   background: var(--surface-2);
   border: 1px solid var(--border);
@@ -846,6 +850,36 @@ p { margin: 0; }
   font-weight: 600;
   cursor: pointer;
 }
+.chip-thumb {
+  width: 26px;
+  height: 26px;
+  object-fit: cover;
+  background: var(--surface);
+  flex-shrink: 0;
+}
+.chip-thumb.is-artist { border-radius: 50%; }
+.chip-thumb.is-track { border-radius: 6px; }
+.chip-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 155px;
+}
+.chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.chip-remove:active { color: var(--text); }
 
 .status-msg, .empty-card {
   padding: 20px;
@@ -874,7 +908,13 @@ p { margin: 0; }
 }
 
 /* Library */
-.segment-bar { display: flex; gap: 8px; }
+.segment-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+  margin-bottom: 16px;
+}
 .seg-btn {
   padding: 9px 15px;
   border-radius: 999px;
