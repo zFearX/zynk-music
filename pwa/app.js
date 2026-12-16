@@ -201,31 +201,47 @@
     }
   });
 
-  // --- YOUTUBE IFRAME API ---
-  window.onYouTubeIframeAPIReady = () => {
-    state.ytReady = true;
+  // --- YOUTUBE IFRAME API (PROPER onReady PROMISE + ORIGIN) ---
+  let ytReadyPromise = null;
+  let ytReadyResolve = null;
+
+  function createYtPlayerInstance() {
+    if (state.ytPlayer || !window.YT || typeof window.YT.Player !== 'function') return;
     state.ytPlayer = new YT.Player('yt-player-mount', {
       height: '100%',
       width: '100%',
+      host: 'https://www.youtube.com',
       playerVars: {
         autoplay: 1,
         playsinline: 1,
         controls: 1,
         rel: 0,
         modestbranding: 1,
+        enablejsapi: 1,
+        origin: window.location.origin,
       },
       events: {
+        onReady: () => {
+          state.ytReady = true;
+          if (ytReadyResolve) {
+            ytReadyResolve(state.ytPlayer);
+            ytReadyResolve = null;
+          }
+        },
         onStateChange: (ev) => {
           if (state.playbackMode !== 'youtube') return;
           if (ev.data === YT.PlayerState.PLAYING) {
             state.isPlaying = true;
+            setNotice('');
             setBackgroundSessionActive(true);
             updatePlayButtons();
+            renderTrendingHome();
             updateMediaSession();
           } else if (ev.data === YT.PlayerState.PAUSED) {
             state.isPlaying = false;
             setBackgroundSessionActive(false);
             updatePlayButtons();
+            renderTrendingHome();
             updateMediaSession();
           } else if (ev.data === YT.PlayerState.ENDED) {
             nextTrack(true);
@@ -235,16 +251,50 @@
           if (state.playbackMode !== 'youtube') return;
           state.ytCandidateIdx += 1;
           if (state.ytCandidateIdx < state.ytCandidates.length) {
-            state.ytPlayer.loadVideoById(state.ytCandidates[state.ytCandidateIdx]);
-          } else if (state.currentTrack && state.currentTrack.sourceUri && state.currentTrack.sourceUri.startsWith('http')) {
-            startDirectAudio(state.currentTrack.sourceUri, 'Tocando áudio alternativo');
+            const nextId = state.ytCandidates[state.ytCandidateIdx];
+            try {
+              state.ytPlayer.loadVideoById(nextId);
+              state.ytPlayer.playVideo();
+            } catch {}
+          } else if (state.currentTrack && state.currentTrack.sourceUri && /^https?:\/\//i.test(state.currentTrack.sourceUri)) {
+            startDirectAudio(state.currentTrack.sourceUri, 'Prévia oficial (embed restrito pela gravadora)');
           } else {
-            setNotice('Vídeo indisponível — tente outra música');
+            setNotice('Vídeo indisponível — tente outra faixa.');
           }
         },
       },
     });
+  }
+
+  window.onYouTubeIframeAPIReady = () => {
+    createYtPlayerInstance();
   };
+
+  function waitForYouTubePlayer(timeoutMs = 8000) {
+    if (state.ytReady && state.ytPlayer && typeof state.ytPlayer.loadVideoById === 'function') {
+      return Promise.resolve(state.ytPlayer);
+    }
+    if (!ytReadyPromise) {
+      ytReadyPromise = new Promise((resolve) => {
+        ytReadyResolve = resolve;
+        if (window.YT && typeof window.YT.Player === 'function') {
+          createYtPlayerInstance();
+        }
+        setTimeout(() => {
+          if (!state.ytReady && ytReadyResolve) {
+            ytReadyResolve(null);
+            ytReadyResolve = null;
+          }
+        }, timeoutMs);
+      });
+    }
+    return ytReadyPromise;
+  }
+
+  // Trigger immediately if YT API already loaded before app.js ran
+  if (window.YT && typeof window.YT.Player === 'function') {
+    createYtPlayerInstance();
+  }
 
   // --- DIRECT AUDIO EVENTS ---
   directAudio.addEventListener('play', () => {
@@ -361,16 +411,24 @@
 
     if (gen !== state.playGen) return;
 
-    if (candidates.length > 0 && state.ytPlayer && typeof state.ytPlayer.loadVideoById === 'function') {
-      state.playbackMode = 'youtube';
-      state.ytCandidates = candidates;
-      state.ytCandidateIdx = 0;
-      setNotice('');
-      state.ytPlayer.loadVideoById(candidates[0]);
-      state.isPlaying = true;
-      updatePlayButtons();
-      updateMediaSession();
-      return;
+    if (candidates.length > 0) {
+      const yt = await waitForYouTubePlayer(8000);
+      if (gen !== state.playGen) return;
+      if (yt && typeof yt.loadVideoById === 'function') {
+        state.playbackMode = 'youtube';
+        state.ytCandidates = candidates;
+        state.ytCandidateIdx = 0;
+        setNotice('');
+        try {
+          yt.loadVideoById(candidates[0]);
+          yt.playVideo();
+        } catch {}
+        state.isPlaying = true;
+        updatePlayButtons();
+        renderTrendingHome();
+        updateMediaSession();
+        return;
+      }
     }
 
     if (track.sourceUri && /^https?:\/\//i.test(track.sourceUri)) {
@@ -858,11 +916,11 @@
         <div class="trend-card ${playing ? 'is-playing' : ''}" data-trend-idx="${idx}">
           <div class="trend-cover-wrap">
             <img src="${esc(artworkFor(t))}" alt="" loading="lazy" />
-            <span class="trend-rank">#${idx + 1}</span>
-            <span class="trend-play-badge">${playing && state.isPlaying ? ICONS.pause : ICONS.play}</span>
+            <div class="trend-rank">#${idx + 1}</div>
+            <div class="trend-play-badge">${playing && state.isPlaying ? ICONS.pause : ICONS.play}</div>
           </div>
           <strong>${esc(t.title)}</strong>
-          <span>${esc(t.artist)}</span>
+          <span class="trend-artist">${esc(t.artist)}</span>
         </div>`;
     }).join('');
 
@@ -1435,6 +1493,11 @@
     const sheet = document.getElementById('now-sheet');
     sheet.classList.remove('is-open');
     sheet.setAttribute('aria-hidden', 'true');
+    if (state.showVideo) {
+      state.showVideo = false;
+      document.getElementById('yt-dock').classList.remove('is-visible');
+      document.getElementById('toggle-video-btn').textContent = 'Mostrar vídeo';
+    }
   }
 
   // --- WIRE EVENTS ---
@@ -1527,7 +1590,7 @@
   });
   document.getElementById('toggle-video-btn').addEventListener('click', (e) => {
     state.showVideo = !state.showVideo;
-    document.getElementById('yt-stage').classList.toggle('is-visible', state.showVideo);
+    document.getElementById('yt-dock').classList.toggle('is-visible', state.showVideo);
     e.currentTarget.textContent = state.showVideo ? 'Mostrar capa' : 'Mostrar vídeo';
   });
   document.querySelectorAll('[data-now-mode]').forEach((btn) => {

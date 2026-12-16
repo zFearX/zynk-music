@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/app/styles.css?v=3" />
+  <link rel="stylesheet" href="/app/styles.css?v=4" />
 </head>
 <body>
   <div class="bg-orb bg-orb-1" aria-hidden="true"></div>
@@ -387,9 +387,6 @@
       <div class="now-pane is-active" id="now-pane-player">
         <div class="now-stage">
           <img id="now-art" class="now-art" alt="" />
-          <div class="yt-stage" id="yt-stage">
-            <div id="yt-player-mount"></div>
-          </div>
         </div>
         <div class="now-stage-toggle">
           <button type="button" class="pill-btn secondary sm" id="toggle-video-btn">Mostrar vídeo</button>
@@ -483,11 +480,16 @@
   <!-- Toast -->
   <div class="toast" id="toast" hidden></div>
 
+  <!-- Persistent In-Viewport YouTube IFrame Host (never trapped off-screen) -->
+  <div class="yt-dock" id="yt-dock">
+    <div id="yt-player-mount"></div>
+  </div>
+
   <!-- Native HTML5 Audio (Direct Creator Audio + Background Audio Session Keep-Alive) -->
   <audio id="direct-audio" playsinline preload="auto"></audio>
   <audio id="bg-keepalive" playsinline loop preload="auto"></audio>
 
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script src="/app/app.js?v=3"></script>
+  <script src="/app/app.js?v=4"></script>
 </body>
 </html>
