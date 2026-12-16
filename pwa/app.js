@@ -1359,7 +1359,9 @@
   });
 
   document.getElementById('dismiss-ios-banner').addEventListener('click', () => {
-    document.getElementById('ios-install-banner').hidden = true;
+    const banner = document.getElementById('ios-install-banner');
+    banner.hidden = true;
+    banner.style.display = 'none';
     localStorage.setItem(STORAGE_KEYS.iosBannerDismissed, '1');
   });
 
