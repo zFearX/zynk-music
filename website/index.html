@@ -24,6 +24,7 @@
       <nav class="nav-tabs" aria-label="Navegação principal">
         <button type="button" class="nav-tab is-active" data-tab="overview">Visão geral</button>
         <button type="button" class="nav-tab" data-tab="download">Baixar</button>
+        <button type="button" class="nav-tab" data-tab="ios-guide">Instalar no iPhone</button>
         <button type="button" class="nav-tab" data-tab="patch-notes">
           Patch Notes
           <span class="nav-version-dot" id="nav-latest-tag" hidden></span>
@@ -47,9 +48,9 @@
             <span id="hero-release-text">Verificando última versão...</span>
           </button>
 
-          <h1>Sua música, seus amigos e suas letras no mesmo ritmo.</h1>
+          <h1>Dê play no PC, continue no celular e ouça junto com quem você quiser.</h1>
           <p class="hero-lead">
-            O Zynk Music reúne perfis completos de artistas, letras sincronizadas com luz linha por linha, salas Zynk Jam em tempo real e integração automática com o Discord — feito para Windows e Android.
+            O Zynk Music reúne download MP3 offline, perfis de artistas, letras sincronizadas, salas Zynk Jam em tempo real, Estúdio de Criadores e sincronização na nuvem para Windows, Android e iPhone.
           </p>
 
           <div class="hero-ctas">
@@ -245,22 +246,22 @@
               </div>
               <div>
                 <h3>iPhone / iOS &amp; Web</h3>
-                <span class="platform-req">iOS / iPadOS (Safari) • Sem expirar • Atualização instantânea</span>
+                <span class="platform-req">Versão Web (Safari) • Também disponível como App (.ipa)</span>
               </div>
             </div>
 
-            <div class="platform-meta">
-              Pronto para usar agora • Sincroniza playlists, letras e Zynk Jam
+            <div class="platform-meta" id="ios-meta">
+              Versão v1.3.1 • Web App + App nativo (.ipa)
             </div>
 
             <a href="/app" class="btn btn-secondary btn-lg btn-block" id="dl-ios-btn">
-              Abrir Zynk Music no iPhone
+              Abrir Zynk Music (Web)
             </a>
 
             <ol class="install-steps">
-              <li>Abra o link acima no <strong>Safari</strong> do seu iPhone.</li>
-              <li>Toque no ícone de <strong>Compartilhar</strong> (quadrado com seta para cima) na barra inferior.</li>
-              <li>Escolha <strong>Adicionar à Tela de Início</strong> para criar o ícone do Zynk Music em tela cheia.</li>
+              <li>Use direto na <strong>Web pelo Safari</strong> clicando no botão acima e adicionando à Tela de Início.</li>
+              <li>Quer instalar o <strong>App nativo (.ipa)</strong> no iPhone? Veja o guia completo na aba <button type="button" class="text-btn inline-tab-btn" data-tab-link="ios-guide">Instalar no iPhone</button>.</li>
+              <li>Entre com o mesmo Gmail para sincronizar playlists, curtidas, Recap e Zynk Jam.</li>
             </ol>
           </div>
         </div>
@@ -275,7 +276,73 @@
       </div>
     </section>
 
-    <!-- TAB 3: PATCH NOTES -->
+    <!-- TAB 3: INSTALAR NO IPHONE -->
+    <section class="tab-panel" id="panel-ios-guide" data-panel="ios-guide">
+      <div class="container page-section">
+        <div class="section-head">
+          <h2>Como instalar o Zynk Music no iPhone (iOS)</h2>
+          <p>Você tem duas formas de usar o Zynk Music no iPhone: direto na Web pelo Safari (em 10 segundos) ou como aplicativo nativo (.ipa).</p>
+        </div>
+
+        <div class="ios-guide-grid">
+          <div class="platform-card platform-featured">
+            <div class="platform-top">
+              <div class="platform-icon">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+              </div>
+              <div>
+                <h3>Opção 1: Web App no Safari</h3>
+                <span class="platform-req">Mais rápido • Não precisa de PC • Abre em tela cheia</span>
+              </div>
+            </div>
+
+            <div class="platform-meta">
+              Ideal para começar na hora com a mesma conta Google, playlists, letras e Zynk Jam.
+            </div>
+
+            <a href="/app" class="btn btn-primary btn-lg btn-block">
+              Abrir Zynk Music no Safari
+            </a>
+
+            <ol class="install-steps">
+              <li>Abra o botão acima no navegador <strong>Safari</strong> do seu iPhone.</li>
+              <li>Toque no ícone de <strong>Compartilhar</strong> (quadrado com a seta para cima) na parte inferior da tela.</li>
+              <li>Role as opções e toque em <strong>Adicionar à Tela de Início</strong>.</li>
+              <li>Pronto! O ícone do <strong>Zynk Music</strong> aparece na tela do iPhone como um aplicativo em tela cheia.</li>
+            </ol>
+          </div>
+
+          <div class="platform-card">
+            <div class="platform-top">
+              <div class="platform-icon platform-icon-ios">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.79-.96 2.84 1.04.08 2.09-.52 2.72-1.3z"/></svg>
+              </div>
+              <div>
+                <h3>Opção 2: App Nativo (.ipa)</h3>
+                <span class="platform-req">Via Sideloadly (PC) ou SideStore • Áudio nativo em segundo plano</span>
+              </div>
+            </div>
+
+            <div class="platform-meta">
+              Mesmo aplicativo Flutter do PC e Android, instalado fora da App Store com sua conta Apple grátis.
+            </div>
+
+            <a href="https://github.com/zFearX/zynk-music/releases" target="_blank" rel="noopener" class="btn btn-secondary btn-lg btn-block">
+              Ver Releases (.ipa) no GitHub
+            </a>
+
+            <ol class="install-steps">
+              <li>No PC Windows, instale o <strong>iTunes</strong>, <strong>iCloud</strong> (versões do site da Apple) e o programa grátis <strong>Sideloadly</strong> (<code>sideloadly.io</code>).</li>
+              <li>Conecte o iPhone no cabo USB, abra o Sideloadly, arraste o arquivo <code>ZynkMusic-iOS.ipa</code>, informe sua conta Apple e clique em <strong>Start</strong>.</li>
+              <li>No iPhone (só na 1ª vez): vá em <strong>Ajustes → Geral → VPN e Gerenciamento de Dispositivo → Confiar</strong> e ative o <strong>Modo Desenvolvedor</strong> em <em>Privacidade e Segurança</em>.</li>
+              <li>Na conta Apple gratuita o certificado renova a cada 7 dias (o Sideloadly renova automático pelo Wi-Fi, ou use o <strong>SideStore</strong> para renovar direto no iPhone sem PC — seus dados não se perdem).</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: PATCH NOTES -->
     <section class="tab-panel" id="panel-patch-notes" data-panel="patch-notes">
       <div class="container page-section">
         <div class="section-head patch-head">
@@ -302,6 +369,7 @@
       <div class="footer-links">
         <button type="button" class="footer-link" data-tab-link="overview">Visão geral</button>
         <button type="button" class="footer-link" data-tab-link="download">Baixar</button>
+        <button type="button" class="footer-link" data-tab-link="ios-guide">Instalar no iPhone</button>
         <button type="button" class="footer-link" data-tab-link="patch-notes">Patch Notes</button>
         <a href="/privacy" class="footer-link">Privacidade</a>
         <a href="https://github.com/zFearX/zynk-music" target="_blank" rel="noopener" class="footer-link">GitHub</a>

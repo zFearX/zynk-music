@@ -638,6 +638,14 @@ button {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 20px;
+  align-items: stretch;
+}
+
+.ios-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: stretch;
 }
 
 .platform-card {
@@ -648,6 +656,7 @@ button {
   display: flex;
   flex-direction: column;
   gap: 18px;
+  height: 100%;
 }
 
 .platform-featured {
@@ -657,8 +666,22 @@ button {
 
 .platform-top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 14px;
+  min-height: 78px;
+}
+
+.platform-meta {
+  min-height: 68px;
+  display: flex;
+  align-items: center;
+}
+
+.inline-tab-btn {
+  display: inline;
+  padding: 0;
+  font-size: inherit;
+  text-decoration: underline;
 }
 
 .platform-icon {
@@ -934,7 +957,8 @@ button {
     gap: 34px;
   }
   .feature-grid,
-  .download-grid {
+  .download-grid,
+  .ios-guide-grid {
     grid-template-columns: 1fr;
   }
   .topbar-actions .ghost-link {

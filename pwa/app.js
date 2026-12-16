@@ -907,6 +907,9 @@
         name: p.name,
         description: p.description || '',
         coverColorValue: Number(p.cover_color || 0xFF00E5FF),
+        coverImageUrl: (typeof p.cover_image_path === 'string' && (p.cover_image_path.startsWith('data:image/') || p.cover_image_path.startsWith('http')))
+          ? p.cover_image_path
+          : null,
         trackIds: Array.isArray(p.track_ids) ? p.track_ids : [],
         createdAt: Number(p.created_at || Date.now()),
         sortOrder: Number(p.sort_order ?? idx),
@@ -960,7 +963,7 @@
             name: p.name,
             description: p.description || '',
             cover_color: p.coverColorValue || 0xFF00E5FF,
-            cover_image_path: null,
+            cover_image_path: p.coverImageUrl || null,
             created_at: p.createdAt || Date.now(),
             sort_order: idx,
             track_ids: p.trackIds || [],
@@ -1055,8 +1058,9 @@
       plBlock.hidden = false;
       plRow.innerHTML = state.playlists.slice(0, 8).map((pl) => {
         const firstTrack = state.tracks.find((t) => pl.trackIds && pl.trackIds[0] === t.id);
-        const cover = firstTrack && firstTrack.artworkUrl
-          ? `<img src="${esc(firstTrack.artworkUrl)}" alt="" loading="lazy" />`
+        const imgUrl = pl.coverImageUrl || (firstTrack && firstTrack.artworkUrl) || '';
+        const cover = imgUrl
+          ? `<img src="${esc(imgUrl)}" alt="" loading="lazy" />`
           : esc((pl.name || 'P')[0].toUpperCase());
         return `
           <div class="pl-mini-card" data-open-pl="${esc(pl.id)}">
@@ -1543,8 +1547,9 @@
       grid.className = 'playlist-grid';
       grid.innerHTML = state.playlists.map((pl) => {
         const list = tracksForPlaylist(pl);
-        const cover = list[0] && list[0].artworkUrl
-          ? `<img src="${esc(list[0].artworkUrl)}" alt="" loading="lazy" />`
+        const imgUrl = pl.coverImageUrl || (list[0] && list[0].artworkUrl) || '';
+        const cover = imgUrl
+          ? `<img src="${esc(imgUrl)}" alt="" loading="lazy" />`
           : esc((pl.name || 'P')[0].toUpperCase());
         return `
           <div class="playlist-card" data-open-pl="${esc(pl.id)}">
@@ -1568,21 +1573,55 @@
     renderLibrary();
   }
 
+  function compressImageToDataUrl(file, maxSize = 320, quality = 0.78) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = reject;
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = reject;
+        img.onload = () => {
+          const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        };
+        img.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
   function renderPlaylistDetail(pl) {
     document.getElementById('library-overview').hidden = true;
     document.getElementById('playlist-detail-view').hidden = false;
     const list = tracksForPlaylist(pl);
+    const coverImgUrl = pl.coverImageUrl || (list[0] && list[0].artworkUrl) || '';
+    const coverMarkup = coverImgUrl
+      ? `<img src="${esc(coverImgUrl)}" alt="" style="width:76px;height:76px;border-radius:14px;object-fit:cover;flex-shrink:0" />`
+      : `<div style="width:76px;height:76px;border-radius:14px;background:linear-gradient(135deg,var(--accent),var(--accent-2));display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:800;color:#fff;flex-shrink:0">${esc((pl.name || 'P')[0].toUpperCase())}</div>`;
     const hero = document.getElementById('playlist-detail-hero');
     hero.innerHTML = `
-      <div>
-        <p class="eyebrow">PLAYLIST</p>
-        <h1>${esc(pl.name)}</h1>
-        <p class="muted sm">${list.length} músicas</p>
+      <div style="display:flex;align-items:center;gap:14px">
+        ${coverMarkup}
+        <div style="min-width:0;flex:1">
+          <p class="eyebrow">PLAYLIST</p>
+          <h1 style="word-break:break-word">${esc(pl.name)}</h1>
+          <p class="muted sm">${list.length} músicas</p>
+        </div>
       </div>
+      <input type="file" id="pl-cover-input" accept="image/*" hidden />
       <div class="row-gap">
         <button type="button" class="pill-btn primary sm" id="pl-play-btn">${ICONS.play}<span>Tocar</span></button>
         <button type="button" class="pill-btn secondary sm" id="pl-shuffle-btn">${ICONS.shuffle}<span>Aleatório</span></button>
         ${list.length > 1 ? `<button type="button" class="pill-btn ${state.reorderingPlaylistTracks ? 'primary' : 'secondary'} sm" id="pl-reorder-btn">${state.reorderingPlaylistTracks ? 'Concluir ordem' : 'Reordenar'}</button>` : ''}
+        <button type="button" class="pill-btn secondary sm" id="pl-cover-btn">Alterar capa</button>
+        ${pl.coverImageUrl ? '<button type="button" class="pill-btn secondary sm" id="pl-clear-cover-btn">Capa padrão</button>' : ''}
         <button type="button" class="pill-btn secondary sm" id="pl-rename-btn">Renomear</button>
         <button type="button" class="pill-btn danger sm" id="pl-del-btn">Excluir</button>
       </div>`;
@@ -1595,6 +1634,34 @@
       const shuffled = [...list].sort(() => Math.random() - 0.5);
       playTrack(shuffled[0], shuffled);
     });
+    const plCoverInput = document.getElementById('pl-cover-input');
+    document.getElementById('pl-cover-btn').addEventListener('click', () => plCoverInput.click());
+    plCoverInput.addEventListener('change', async () => {
+      const file = plCoverInput.files && plCoverInput.files[0];
+      if (!file) return;
+      try {
+        const dataUrl = await compressImageToDataUrl(file, 320, 0.78);
+        pl.coverImageUrl = dataUrl;
+        saveJson(STORAGE_KEYS.playlists, state.playlists);
+        renderHome();
+        renderLibrary();
+        scheduleCloudUpload();
+        toast('Capa da playlist atualizada.');
+      } catch {
+        toast('Não foi possível ler esta imagem.');
+      }
+    });
+    const clearCoverBtn = document.getElementById('pl-clear-cover-btn');
+    if (clearCoverBtn) {
+      clearCoverBtn.addEventListener('click', () => {
+        pl.coverImageUrl = null;
+        saveJson(STORAGE_KEYS.playlists, state.playlists);
+        renderHome();
+        renderLibrary();
+        scheduleCloudUpload();
+        toast('Capa restaurada para a 1ª música.');
+      });
+    }
     const plReorderBtn = document.getElementById('pl-reorder-btn');
     if (plReorderBtn) {
       plReorderBtn.addEventListener('click', () => {

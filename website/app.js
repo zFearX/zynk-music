@@ -26,20 +26,22 @@
     },
   ];
 
-  // Tab navigation with URL hash sync (#visao-geral, #baixar, #patch-notes)
+  // Tab navigation with URL hash sync (#visao-geral, #baixar, #instalar-iphone, #patch-notes)
   const HASH_TO_TAB = {
     '#visao-geral': 'overview',
     '#baixar': 'download',
+    '#instalar-iphone': 'ios-guide',
     '#patch-notes': 'patch-notes',
   };
   const TAB_TO_HASH = {
     overview: '#visao-geral',
     download: '#baixar',
+    'ios-guide': '#instalar-iphone',
     'patch-notes': '#patch-notes',
   };
 
   function activateTab(tabName, updateHash = true) {
-    const valid = ['overview', 'download', 'patch-notes'].includes(tabName)
+    const valid = ['overview', 'download', 'ios-guide', 'patch-notes'].includes(tabName)
       ? tabName
       : 'overview';
 
@@ -216,6 +218,12 @@
         dlAndroidBtn.href = latest.htmlUrl;
         dlAndroidBtn.textContent = 'Acompanhar lançamento no GitHub';
       }
+    }
+
+    // Download tab — iOS / Web card
+    const iosMeta = document.getElementById('ios-meta');
+    if (iosMeta && latest.version) {
+      iosMeta.textContent = `Versão v${latest.version} • Web App + App nativo (.ipa)`;
     }
 
     // Patch Notes timeline
