@@ -1339,6 +1339,42 @@
     renderSearchHistory();
   }
 
+  let isHydratingHistory = false;
+  async function hydrateMissingSearchHistoryImages() {
+    if (isHydratingHistory) return;
+    const items = (state.searchHistory || []).map(normalizeHistoryEntry);
+    const missing = items.filter((x) => x.query && (!x.imageUrl || x.imageUrl === '/assets/zynk_icon.png'));
+    if (missing.length === 0) return;
+    isHydratingHistory = true;
+    let changed = false;
+    for (const item of missing) {
+      try {
+        const resp = await fetch(`/api/suggest?q=${encodeURIComponent(item.query)}`);
+        if (!resp.ok) continue;
+        const data = await resp.json();
+        const artist = (data.artists || [])[0];
+        const track = (data.tracks || [])[0];
+        if (artist && artist.pictureUrl) {
+          item.label = artist.name || item.label;
+          item.imageUrl = artist.pictureUrl;
+          item.type = 'artist';
+          item.artistId = artist.id || '';
+          changed = true;
+        } else if (track && track.artworkUrl) {
+          item.imageUrl = track.artworkUrl;
+          item.type = 'track';
+          changed = true;
+        }
+      } catch {}
+    }
+    if (changed) {
+      state.searchHistory = items;
+      saveJson(STORAGE_KEYS.history, state.searchHistory);
+      renderSearchHistory();
+    }
+    isHydratingHistory = false;
+  }
+
   function renderSearchHistory() {
     const block = document.getElementById('search-history-block');
     const wrap = document.getElementById('search-history-chips');
@@ -2338,13 +2374,29 @@
   document.getElementById('google-login-btn').addEventListener('click', startGoogleLogin);
   document.getElementById('sync-now-btn').addEventListener('click', () => restoreCloudBackup(false));
   document.getElementById('logout-btn').addEventListener('click', () => {
+    clearTimeout(state.syncDebounce);
     state.user = null;
     state.guestMode = false;
+    state.tracks = [];
+    state.playlists = [];
+    state.recent = [];
+    state.playEvents = [];
+    state.followersList = [];
+    state.followingList = [];
+    state.followingIds = new Set();
+    state.openPlaylistId = null;
+    state.reorderingPlaylists = false;
+    state.reorderingPlaylistTracks = false;
     localStorage.removeItem(STORAGE_KEYS.user);
     localStorage.removeItem(STORAGE_KEYS.guestDismissed);
+    localStorage.removeItem(STORAGE_KEYS.tracks);
+    localStorage.removeItem(STORAGE_KEYS.playlists);
+    localStorage.removeItem(STORAGE_KEYS.recent);
+    localStorage.removeItem(STORAGE_KEYS.playEvents);
     closePlayer();
     renderProfile();
     renderHome();
+    renderLibrary();
     updateAuthGate();
     toast('Você saiu da conta.');
   });
@@ -2403,6 +2455,7 @@
   renderProfile();
   renderHome();
   renderSearchHistory();
+  hydrateMissingSearchHistoryImages();
   renderLibrary();
   loadTrendingAndArtists();
   loadCreatorTracks();

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zynk-pwa-v6';
+const CACHE_NAME = 'zynk-pwa-v7';
 const SHELL_ASSETS = [
   '/app',
   '/app/styles.css',
