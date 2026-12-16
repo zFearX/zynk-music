@@ -47,6 +47,7 @@ const APP_ANDROID_URL = (process.env.APP_ANDROID_URL || '').trim();
 const APP_RELEASE_NOTES = (process.env.APP_RELEASE_NOTES || 'Zynk Music pronto para ouvir com amigos!').trim();
 const GITHUB_REPO = (process.env.GITHUB_REPO || 'zFearX/zynk-music').trim();
 const WEBSITE_DIR = path.join(__dirname, '..', 'website');
+const PWA_DIR = path.join(__dirname, '..', 'pwa');
 const ICON_FILE = path.join(__dirname, '..', 'assets', 'icon', 'zynk_icon.png');
 let githubReleaseCache = null;
 let githubReleasesListCache = null;
@@ -2198,6 +2199,67 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if ((url.pathname === '/app' || url.pathname === '/app/') && req.method === 'GET') {
+      const pwaHtml = path.join(PWA_DIR, 'index.html');
+      if (fs.existsSync(pwaHtml)) {
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-cache',
+        });
+        res.end(fs.readFileSync(pwaHtml));
+        return;
+      }
+    }
+
+    if (url.pathname === '/app/styles.css' && req.method === 'GET') {
+      const pwaCss = path.join(PWA_DIR, 'styles.css');
+      if (fs.existsSync(pwaCss)) {
+        res.writeHead(200, {
+          'Content-Type': 'text/css; charset=utf-8',
+          'Cache-Control': 'no-cache',
+        });
+        res.end(fs.readFileSync(pwaCss));
+        return;
+      }
+    }
+
+    if (url.pathname === '/app/app.js' && req.method === 'GET') {
+      const pwaJs = path.join(PWA_DIR, 'app.js');
+      if (fs.existsSync(pwaJs)) {
+        res.writeHead(200, {
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Cache-Control': 'no-cache',
+        });
+        res.end(fs.readFileSync(pwaJs));
+        return;
+      }
+    }
+
+    if (url.pathname === '/app/manifest.webmanifest' && req.method === 'GET') {
+      const pwaManifest = path.join(PWA_DIR, 'manifest.webmanifest');
+      if (fs.existsSync(pwaManifest)) {
+        res.writeHead(200, {
+          'Content-Type': 'application/manifest+json; charset=utf-8',
+          'Cache-Control': 'no-cache',
+        });
+        res.end(fs.readFileSync(pwaManifest));
+        return;
+      }
+    }
+
+    if (url.pathname === '/app/sw.js' && req.method === 'GET') {
+      const pwaSw = path.join(PWA_DIR, 'sw.js');
+      if (fs.existsSync(pwaSw)) {
+        res.writeHead(200, {
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Service-Worker-Allowed': '/app',
+          'Cache-Control': 'no-cache',
+        });
+        res.end(fs.readFileSync(pwaSw));
+        return;
+      }
+    }
+
     if (url.pathname === '/assets/zynk_icon.png' && req.method === 'GET') {
       if (fs.existsSync(ICON_FILE)) {
         res.writeHead(200, {
@@ -2423,6 +2485,12 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
+      let startBody = {};
+      try {
+        startBody = await readJsonBody(req);
+      } catch (_) {}
+      const webRedirect = startBody && startBody.mode === 'web' ? '/app' : null;
+
       const state = crypto.randomBytes(24).toString('hex');
       const baseUrl = getPublicBaseUrl(req);
       const redirectUri = `${baseUrl}/api/auth/google/callback`;
@@ -2430,6 +2498,7 @@ const server = http.createServer(async (req, res) => {
       googleAuthSessions.set(state, {
         status: 'pending',
         redirectUri,
+        webRedirect,
         createdAt: Date.now(),
       });
 
@@ -2473,6 +2542,13 @@ const server = http.createServer(async (req, res) => {
         session.error = oauthError === 'access_denied'
           ? 'Login cancelado na tela do Google.'
           : `Google retornou erro: ${oauthError || 'código ausente'}`;
+        if (session.webRedirect) {
+          res.writeHead(302, {
+            Location: `${session.webRedirect}?authError=${encodeURIComponent(session.error)}`,
+          });
+          res.end();
+          return;
+        }
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(
           renderAuthCallbackHtml({
@@ -2524,6 +2600,14 @@ const server = http.createServer(async (req, res) => {
         session.status = 'done';
         session.user = user;
         session.createdAt = Date.now();
+
+        if (session.webRedirect) {
+          res.writeHead(302, {
+            Location: `${session.webRedirect}?authState=${encodeURIComponent(state)}`,
+          });
+          res.end();
+          return;
+        }
 
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(

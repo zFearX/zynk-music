@@ -1,0 +1,26 @@
+{
+  "name": "Zynk Music",
+  "short_name": "Zynk Music",
+  "description": "Ouça músicas, letras sincronizadas, playlists na nuvem e Zynk Jam no iPhone e na Web.",
+  "start_url": "/app",
+  "scope": "/app",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#070910",
+  "theme_color": "#070910",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/assets/zynk_icon.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/assets/zynk_icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

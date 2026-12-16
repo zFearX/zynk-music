@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="obsidian">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>Zynk Music</title>
+  <meta name="description" content="Zynk Music para iPhone (iOS) e Web — músicas, letras sincronizadas, playlists na nuvem e Zynk Jam." />
+  <meta name="theme-color" content="#070910" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Zynk Music" />
+  <link rel="manifest" href="/app/manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="/assets/zynk_icon.png" />
+  <link rel="apple-touch-icon" href="/assets/zynk_icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/app/styles.css" />
+</head>
+<body>
+  <div class="bg-orb bg-orb-1" aria-hidden="true"></div>
+  <div class="bg-orb bg-orb-2" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="header-brand" id="brand-home-btn">
+        <img src="/assets/zynk_icon.png" alt="Zynk Music" class="brand-logo" />
+        <span class="brand-title">Zynk Music</span>
+      </div>
+      <div class="header-actions">
+        <button type="button" class="icon-btn" id="open-theme-btn" title="Temas" aria-label="Temas">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+        </button>
+        <button type="button" class="avatar-btn" id="header-avatar-btn" title="Perfil" aria-label="Perfil">
+          <span id="header-avatar-fallback">Z</span>
+          <img id="header-avatar-img" alt="" hidden />
+        </button>
+      </div>
+    </header>
+
+    <!-- iOS Install Banner (auto-visible on iPhone Safari when not installed) -->
+    <div class="ios-install-banner" id="ios-install-banner" hidden>
+      <div class="ios-install-copy">
+        <strong>Instale no seu iPhone</strong>
+        <span>Toque em <b>Compartilhar</b> (quadrado com seta) e depois em <b>Adicionar à Tela de Início</b>.</span>
+      </div>
+      <button type="button" class="icon-btn sm" id="dismiss-ios-banner" aria-label="Fechar">✕</button>
+    </div>
+
+    <!-- Main Scrollable Viewport -->
+    <main class="app-main" id="app-main">
+      <!-- TAB: INÍCIO -->
+      <section class="view is-active" id="view-home" data-view="home">
+        <div class="hero-greeting">
+          <p class="eyebrow" id="home-eyebrow">BEM-VINDO AO ZYNK</p>
+          <h1 id="home-greeting-title">O que vamos ouvir hoje?</h1>
+        </div>
+
+        <div class="quick-search-trigger" id="home-search-trigger">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <span>Buscar músicas, artistas ou criadores...</span>
+        </div>
+
+        <div id="home-playlists-block" hidden>
+          <div class="section-row">
+            <h2>Suas Playlists</h2>
+            <button type="button" class="text-link" data-go-tab="library">Ver todas</button>
+          </div>
+          <div class="h-scroll" id="home-playlists-row"></div>
+        </div>
+
+        <div id="home-recent-block" hidden>
+          <div class="section-row">
+            <h2>Tocadas recentemente</h2>
+          </div>
+          <div class="track-list" id="home-recent-list"></div>
+        </div>
+
+        <div id="home-creators-block">
+          <div class="section-row">
+            <h2>Criadores no Zynk</h2>
+          </div>
+          <div class="track-list" id="home-creators-list">
+            <div class="empty-card">Carregando músicas dos criadores...</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: BUSCAR -->
+      <section class="view" id="view-search" data-view="search">
+        <form class="search-box" id="search-form">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input type="search" id="search-input" placeholder="Música, cantor, banda ou criador..." autocomplete="off" enterkeyhint="search" />
+          <button type="button" class="icon-btn sm" id="search-clear-btn" hidden aria-label="Limpar">✕</button>
+        </form>
+
+        <div id="search-history-block" hidden>
+          <div class="section-row">
+            <h2>Buscas recentes</h2>
+            <button type="button" class="text-link" id="clear-history-btn">Limpar</button>
+          </div>
+          <div class="chip-wrap" id="search-history-chips"></div>
+        </div>
+
+        <div id="search-status" class="status-msg" hidden></div>
+
+        <div id="search-top-artist" hidden></div>
+
+        <div id="search-results-block" hidden>
+          <div class="section-row">
+            <h2>Músicas</h2>
+          </div>
+          <div class="track-list" id="search-results-list"></div>
+        </div>
+      </section>
+
+      <!-- TAB: BIBLIOTECA -->
+      <section class="view" id="view-library" data-view="library">
+        <div id="library-overview">
+          <div class="section-row">
+            <h1>Sua Biblioteca</h1>
+            <button type="button" class="pill-btn primary" id="new-playlist-btn">+ Nova Playlist</button>
+          </div>
+
+          <div class="segment-bar">
+            <button type="button" class="seg-btn is-active" data-lib-tab="playlists">Playlists</button>
+            <button type="button" class="seg-btn" data-lib-tab="liked">Curtidas</button>
+            <button type="button" class="seg-btn" data-lib-tab="all">Todas</button>
+          </div>
+
+          <div id="lib-playlists-panel">
+            <div class="playlist-grid" id="lib-playlists-grid"></div>
+          </div>
+
+          <div id="lib-liked-panel" hidden>
+            <div class="track-list" id="lib-liked-list"></div>
+          </div>
+
+          <div id="lib-all-panel" hidden>
+            <div class="track-list" id="lib-all-list"></div>
+          </div>
+        </div>
+
+        <!-- Playlist Detail Subview -->
+        <div id="playlist-detail-view" hidden>
+          <button type="button" class="back-btn" id="playlist-back-btn">← Voltar à Biblioteca</button>
+          <div class="playlist-hero" id="playlist-detail-hero"></div>
+          <div class="track-list" id="playlist-detail-tracks"></div>
+        </div>
+      </section>
+
+      <!-- TAB: ZYNK JAM -->
+      <section class="view" id="view-jam" data-view="jam">
+        <div class="jam-hero">
+          <p class="eyebrow">ZYNK JAM</p>
+          <h1>Ouça junto em tempo real</h1>
+          <p class="muted">Crie uma sala ou entre com o código do seu amigo — funciona entre iPhone, Android e PC.</p>
+        </div>
+
+        <div id="jam-lobby" class="card-stack">
+          <div class="glass-card">
+            <h3>Criar nova sala</h3>
+            <p class="muted sm">Você controla a música e seus amigos ouvem sincronizado.</p>
+            <button type="button" class="pill-btn primary full" id="jam-create-btn">Criar Sala Zynk Jam</button>
+          </div>
+
+          <div class="glass-card">
+            <h3>Entrar em uma sala</h3>
+            <div class="inline-form">
+              <input type="text" id="jam-code-input" placeholder="Ex: ZYNK-4821" autocomplete="off" autocapitalize="characters" />
+              <button type="button" class="pill-btn secondary" id="jam-join-btn">Entrar</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="jam-room" hidden>
+          <div class="glass-card jam-room-card">
+            <div class="jam-room-top">
+              <div>
+                <span class="eyebrow">SALA ATIVA</span>
+                <h2 id="jam-room-code">ZYNK-0000</h2>
+              </div>
+              <div class="row-gap">
+                <button type="button" class="pill-btn secondary sm" id="jam-copy-btn">Copiar código</button>
+                <button type="button" class="pill-btn danger sm" id="jam-leave-btn">Sair</button>
+              </div>
+            </div>
+            <div class="jam-members" id="jam-members-list"></div>
+            <div class="jam-now-playing" id="jam-now-playing"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: PERFIL -->
+      <section class="view" id="view-profile" data-view="profile">
+        <div class="glass-card profile-card" id="profile-header-card">
+          <div class="profile-top">
+            <div class="profile-avatar-lg" id="profile-avatar-box">
+              <span id="profile-avatar-letter">Z</span>
+              <img id="profile-avatar-img" alt="" hidden />
+            </div>
+            <div class="profile-meta">
+              <h2 id="profile-name">Visitante</h2>
+              <p class="muted sm" id="profile-email">Entre com sua conta Google para sincronizar playlists do PC e Android.</p>
+              <div class="social-counts" id="profile-social-counts" hidden>
+                <span><strong id="followers-count">0</strong> seguidores</span>
+                <span>•</span>
+                <span><strong id="following-count">0</strong> seguindo</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="profile-actions" id="profile-auth-actions">
+            <button type="button" class="pill-btn primary full" id="google-login-btn">Continuar com Google</button>
+          </div>
+
+          <div class="profile-actions row-gap" id="profile-logged-actions" hidden>
+            <button type="button" class="pill-btn secondary" id="sync-now-btn">Sincronizar agora</button>
+            <button type="button" class="pill-btn danger" id="logout-btn">Sair da conta</button>
+          </div>
+          <p class="muted xs" id="sync-status-text"></p>
+        </div>
+
+        <!-- Find People -->
+        <div class="glass-card">
+          <h3>Encontrar pessoas</h3>
+          <p class="muted sm">Digite o nome completo ou quase completo para encontrar um perfil.</p>
+          <form class="inline-form" id="social-search-form">
+            <input type="search" id="social-search-input" placeholder="Nome do usuário..." autocomplete="off" />
+            <button type="submit" class="pill-btn secondary">Buscar</button>
+          </form>
+          <div class="social-results" id="social-search-results"></div>
+        </div>
+
+        <!-- Feedback -->
+        <div class="glass-card">
+          <h3>Enviar feedback ao criador</h3>
+          <textarea id="feedback-input" rows="3" placeholder="Sugestão, ideia ou bug no iPhone/Web..."></textarea>
+          <button type="button" class="pill-btn secondary full" id="feedback-send-btn">Enviar feedback</button>
+        </div>
+
+        <div class="about-footer">
+          <p>Zynk Music Web / iOS PWA</p>
+          <a href="/" class="text-link">Voltar ao site de download</a>
+        </div>
+      </section>
+    </main>
+
+    <!-- Persistent Mini Player -->
+    <div class="mini-player" id="mini-player" hidden>
+      <div class="mini-progress-bar"><div class="mini-progress-fill" id="mini-progress-fill"></div></div>
+      <div class="mini-player-inner">
+        <div class="mini-track-tap" id="mini-expand-btn">
+          <img id="mini-art" class="mini-art" alt="" />
+          <div class="mini-info">
+            <strong id="mini-title">Nenhuma música</strong>
+            <span id="mini-artist">—</span>
+          </div>
+        </div>
+        <div class="mini-controls">
+          <button type="button" class="icon-btn" id="mini-play-btn" aria-label="Tocar ou pausar">▶</button>
+          <button type="button" class="icon-btn" id="mini-next-btn" aria-label="Próxima">⏭</button>
+          <button type="button" class="icon-btn" id="mini-close-btn" aria-label="Fechar player" title="Fechar player">✕</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Tab Bar -->
+    <nav class="tab-bar" aria-label="Navegação">
+      <button type="button" class="tab-item is-active" data-tab="home">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+        <span>Início</span>
+      </button>
+      <button type="button" class="tab-item" data-tab="search">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <span>Buscar</span>
+      </button>
+      <button type="button" class="tab-item" data-tab="library">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+        <span>Biblioteca</span>
+      </button>
+      <button type="button" class="tab-item" data-tab="jam">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>Jam</span>
+      </button>
+      <button type="button" class="tab-item" data-tab="profile">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>
+        <span>Perfil</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Full-Screen Now Playing Sheet -->
+  <div class="now-sheet" id="now-sheet" aria-hidden="true">
+    <div class="now-sheet-header">
+      <button type="button" class="icon-btn" id="now-collapse-btn" aria-label="Minimizar">⌄</button>
+      <div class="now-mode-pills">
+        <button type="button" class="mode-pill is-active" data-now-mode="player">Player</button>
+        <button type="button" class="mode-pill" data-now-mode="lyrics">Letra</button>
+        <button type="button" class="mode-pill" data-now-mode="queue">Fila</button>
+      </div>
+      <button type="button" class="icon-btn" id="now-close-btn" aria-label="Fechar player" title="Parar e fechar">✕</button>
+    </div>
+
+    <div class="now-body">
+      <!-- Player Pane -->
+      <div class="now-pane is-active" id="now-pane-player">
+        <div class="now-stage">
+          <img id="now-art" class="now-art" alt="" />
+          <div class="yt-stage" id="yt-stage">
+            <div id="yt-player-mount"></div>
+          </div>
+        </div>
+        <div class="now-stage-toggle">
+          <button type="button" class="text-link sm" id="toggle-video-btn">Mostrar vídeo</button>
+          <span class="muted xs" id="playback-notice"></span>
+        </div>
+
+        <div class="now-track-row">
+          <div class="now-track-text">
+            <h2 id="now-title">—</h2>
+            <p id="now-artist">—</p>
+          </div>
+          <div class="row-gap">
+            <button type="button" class="icon-btn" id="now-like-btn" aria-label="Curtir">♡</button>
+            <button type="button" class="icon-btn" id="now-add-pl-btn" aria-label="Adicionar à playlist">+</button>
+          </div>
+        </div>
+
+        <div class="seek-wrap">
+          <input type="range" id="seek-slider" min="0" max="1000" value="0" />
+          <div class="seek-times">
+            <span id="time-current">0:00</span>
+            <span id="time-total">0:00</span>
+          </div>
+        </div>
+
+        <div class="transport-row">
+          <button type="button" class="icon-btn" id="btn-shuffle" aria-label="Aleatório">⇄</button>
+          <button type="button" class="icon-btn lg" id="btn-prev" aria-label="Anterior">⏮</button>
+          <button type="button" class="play-fab" id="btn-play" aria-label="Tocar ou pausar">▶</button>
+          <button type="button" class="icon-btn lg" id="btn-next" aria-label="Próxima">⏭</button>
+          <button type="button" class="icon-btn" id="btn-repeat" aria-label="Repetir">↻</button>
+        </div>
+      </div>
+
+      <!-- Lyrics Pane -->
+      <div class="now-pane" id="now-pane-lyrics">
+        <div class="lyrics-container" id="lyrics-container">
+          <div class="empty-card">Toque uma música para ver a letra sincronizada.</div>
+        </div>
+      </div>
+
+      <!-- Queue Pane -->
+      <div class="now-pane" id="now-pane-queue">
+        <div class="track-list" id="queue-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Theme Picker Modal -->
+  <div class="modal-backdrop" id="theme-modal" hidden>
+    <div class="modal-sheet">
+      <div class="section-row">
+        <h3>Escolha seu tema</h3>
+        <button type="button" class="icon-btn sm" id="close-theme-modal">✕</button>
+      </div>
+      <div class="theme-grid" id="theme-grid">
+        <button type="button" class="theme-option" data-set-theme="obsidian"><span class="dot" style="background:#00E5FF"></span>Zynk Obsidian</button>
+        <button type="button" class="theme-option" data-set-theme="carbon"><span class="dot" style="background:#1DB954"></span>Spotify Carbon</button>
+        <button type="button" class="theme-option" data-set-theme="amethyst"><span class="dot" style="background:#C084FC"></span>Velvet Amethyst</button>
+        <button type="button" class="theme-option" data-set-theme="amber"><span class="dot" style="background:#FF8A00"></span>Sunset Amber</button>
+        <button type="button" class="theme-option" data-set-theme="crimson"><span class="dot" style="background:#FF3B5C"></span>Crimson Pulse</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add to Playlist Modal -->
+  <div class="modal-backdrop" id="add-pl-modal" hidden>
+    <div class="modal-sheet">
+      <div class="section-row">
+        <h3>Adicionar à playlist</h3>
+        <button type="button" class="icon-btn sm" id="close-add-pl-modal">✕</button>
+      </div>
+      <div id="add-pl-list" class="card-stack"></div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast" hidden></div>
+
+  <!-- Hidden HTML5 Audio element for Creator MP3s & previews -->
+  <audio id="direct-audio" playsinline preload="auto"></audio>
+
+  <script src="https://www.youtube.com/iframe_api"></script>
+  <script src="/app/app.js"></script>
+</body>
+</html>
