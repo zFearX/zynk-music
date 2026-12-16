@@ -21,13 +21,49 @@
   <div class="bg-orb bg-orb-1" aria-hidden="true"></div>
   <div class="bg-orb bg-orb-2" aria-hidden="true"></div>
 
-  <div class="app-shell">
+  <!-- FULL-SCREEN LOGIN GATE (APPEARS FIRST WHEN NOT SIGNED IN) -->
+  <section class="login-screen" id="login-screen" hidden>
+    <div class="login-card">
+      <div class="login-logo-wrap">
+        <img src="/assets/zynk_icon.png" alt="Zynk Music" class="login-logo" />
+      </div>
+      <p class="eyebrow">ZYNK MUSIC</p>
+      <h1>Sua música em qualquer lugar</h1>
+      <p class="login-sub">
+        Entre com sua conta Google para sincronizar automaticamente suas playlists, músicas curtidas, seguidores e Zynk Jam com o PC e o Android.
+      </p>
+
+      <div class="login-actions">
+        <button type="button" class="btn-google" id="login-google-btn">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z"/>
+            <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+            <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+            <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+          </svg>
+          <span>Continuar com Google</span>
+        </button>
+
+        <button type="button" class="btn-guest" id="login-guest-btn">
+          Entrar sem conta (Visitante)
+        </button>
+      </div>
+
+      <div class="login-ios-tip" id="login-ios-tip" hidden>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+        <span>No Safari do iPhone: toque em <strong>Compartilhar</strong> e depois em <strong>Adicionar à Tela de Início</strong> para usar em tela cheia como aplicativo.</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- MAIN APP SHELL -->
+  <div class="app-shell" id="app-shell" hidden>
     <!-- Top Header -->
     <header class="app-header">
-      <div class="header-brand" id="brand-home-btn">
+      <button type="button" class="header-brand" id="brand-home-btn">
         <img src="/assets/zynk_icon.png" alt="Zynk Music" class="brand-logo" />
         <span class="brand-title">Zynk Music</span>
-      </div>
+      </button>
       <div class="header-actions">
         <button type="button" class="icon-btn" id="open-theme-btn" title="Temas" aria-label="Temas">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
@@ -39,13 +75,15 @@
       </div>
     </header>
 
-    <!-- iOS Install Banner (auto-visible on iPhone Safari when not installed) -->
+    <!-- iOS Install Banner -->
     <div class="ios-install-banner" id="ios-install-banner" hidden>
       <div class="ios-install-copy">
-        <strong>Instale no seu iPhone</strong>
-        <span>Toque em <b>Compartilhar</b> (quadrado com seta) e depois em <b>Adicionar à Tela de Início</b>.</span>
+        <strong>Instalar na Tela de Início</strong>
+        <span>Toque em <strong>Compartilhar</strong> e escolha <strong>Adicionar à Tela de Início</strong> para abrir em tela cheia.</span>
       </div>
-      <button type="button" class="icon-btn sm" id="dismiss-ios-banner" aria-label="Fechar">✕</button>
+      <button type="button" class="icon-btn sm" id="dismiss-ios-banner" aria-label="Fechar aviso">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
     </div>
 
     <!-- Main Scrollable Viewport -->
@@ -53,14 +91,14 @@
       <!-- TAB: INÍCIO -->
       <section class="view is-active" id="view-home" data-view="home">
         <div class="hero-greeting">
-          <p class="eyebrow" id="home-eyebrow">BEM-VINDO AO ZYNK</p>
+          <p class="eyebrow">ZYNK MUSIC</p>
           <h1 id="home-greeting-title">O que vamos ouvir hoje?</h1>
         </div>
 
-        <div class="quick-search-trigger" id="home-search-trigger">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <button type="button" class="quick-search-trigger" id="home-search-trigger">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
           <span>Buscar músicas, artistas ou criadores...</span>
-        </div>
+        </button>
 
         <div id="home-playlists-block" hidden>
           <div class="section-row">
@@ -90,9 +128,11 @@
       <!-- TAB: BUSCAR -->
       <section class="view" id="view-search" data-view="search">
         <form class="search-box" id="search-form">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
           <input type="search" id="search-input" placeholder="Música, cantor, banda ou criador..." autocomplete="off" enterkeyhint="search" />
-          <button type="button" class="icon-btn sm" id="search-clear-btn" hidden aria-label="Limpar">✕</button>
+          <button type="button" class="icon-btn sm" id="search-clear-btn" hidden aria-label="Limpar busca">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
         </form>
 
         <div id="search-history-block" hidden>
@@ -120,7 +160,10 @@
         <div id="library-overview">
           <div class="section-row">
             <h1>Sua Biblioteca</h1>
-            <button type="button" class="pill-btn primary" id="new-playlist-btn">+ Nova Playlist</button>
+            <button type="button" class="pill-btn primary sm" id="new-playlist-btn">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span>Nova Playlist</span>
+            </button>
           </div>
 
           <div class="segment-bar">
@@ -144,7 +187,10 @@
 
         <!-- Playlist Detail Subview -->
         <div id="playlist-detail-view" hidden>
-          <button type="button" class="back-btn" id="playlist-back-btn">← Voltar à Biblioteca</button>
+          <button type="button" class="back-btn" id="playlist-back-btn">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            <span>Voltar à Biblioteca</span>
+          </button>
           <div class="playlist-hero" id="playlist-detail-hero"></div>
           <div class="track-list" id="playlist-detail-tracks"></div>
         </div>
@@ -155,7 +201,7 @@
         <div class="jam-hero">
           <p class="eyebrow">ZYNK JAM</p>
           <h1>Ouça junto em tempo real</h1>
-          <p class="muted">Crie uma sala ou entre com o código do seu amigo — funciona entre iPhone, Android e PC.</p>
+          <p class="muted sm">Crie uma sala ou entre com o código do seu amigo entre iPhone, Android e PC.</p>
         </div>
 
         <div id="jam-lobby" class="card-stack">
@@ -202,10 +248,10 @@
             </div>
             <div class="profile-meta">
               <h2 id="profile-name">Visitante</h2>
-              <p class="muted sm" id="profile-email">Entre com sua conta Google para sincronizar playlists do PC e Android.</p>
+              <p class="muted sm" id="profile-email">Entre com sua conta Google para sincronizar playlists.</p>
               <div class="social-counts" id="profile-social-counts" hidden>
                 <span><strong id="followers-count">0</strong> seguidores</span>
-                <span>•</span>
+                <span>&middot;</span>
                 <span><strong id="following-count">0</strong> seguindo</span>
               </div>
             </div>
@@ -241,8 +287,8 @@
         </div>
 
         <div class="about-footer">
-          <p>Zynk Music Web / iOS PWA</p>
-          <a href="/" class="text-link">Voltar ao site de download</a>
+          <p>Zynk Music para iPhone e Web</p>
+          <a href="/" class="text-link">Voltar ao site oficial</a>
         </div>
       </section>
     </main>
@@ -251,17 +297,21 @@
     <div class="mini-player" id="mini-player" hidden>
       <div class="mini-progress-bar"><div class="mini-progress-fill" id="mini-progress-fill"></div></div>
       <div class="mini-player-inner">
-        <div class="mini-track-tap" id="mini-expand-btn">
+        <button type="button" class="mini-track-tap" id="mini-expand-btn">
           <img id="mini-art" class="mini-art" alt="" />
           <div class="mini-info">
             <strong id="mini-title">Nenhuma música</strong>
-            <span id="mini-artist">—</span>
+            <span id="mini-artist">Toque para expandir</span>
           </div>
-        </div>
+        </button>
         <div class="mini-controls">
-          <button type="button" class="icon-btn" id="mini-play-btn" aria-label="Tocar ou pausar">▶</button>
-          <button type="button" class="icon-btn" id="mini-next-btn" aria-label="Próxima">⏭</button>
-          <button type="button" class="icon-btn" id="mini-close-btn" aria-label="Fechar player" title="Fechar player">✕</button>
+          <button type="button" class="icon-btn" id="mini-play-btn" aria-label="Tocar ou pausar"></button>
+          <button type="button" class="icon-btn" id="mini-next-btn" aria-label="Próxima">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 4 15 12 5 20 5 4"/><rect x="17" y="4" width="2.5" height="16" rx="1"/></svg>
+          </button>
+          <button type="button" class="icon-btn" id="mini-close-btn" aria-label="Fechar player" title="Fechar player">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
         </div>
       </div>
     </div>
@@ -269,23 +319,23 @@
     <!-- Bottom Tab Bar -->
     <nav class="tab-bar" aria-label="Navegação">
       <button type="button" class="tab-item is-active" data-tab="home">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
         <span>Início</span>
       </button>
       <button type="button" class="tab-item" data-tab="search">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
         <span>Buscar</span>
       </button>
       <button type="button" class="tab-item" data-tab="library">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
         <span>Biblioteca</span>
       </button>
       <button type="button" class="tab-item" data-tab="jam">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
         <span>Jam</span>
       </button>
       <button type="button" class="tab-item" data-tab="profile">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>
         <span>Perfil</span>
       </button>
     </nav>
@@ -294,13 +344,17 @@
   <!-- Full-Screen Now Playing Sheet -->
   <div class="now-sheet" id="now-sheet" aria-hidden="true">
     <div class="now-sheet-header">
-      <button type="button" class="icon-btn" id="now-collapse-btn" aria-label="Minimizar">⌄</button>
+      <button type="button" class="icon-btn" id="now-collapse-btn" aria-label="Minimizar">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
       <div class="now-mode-pills">
         <button type="button" class="mode-pill is-active" data-now-mode="player">Player</button>
         <button type="button" class="mode-pill" data-now-mode="lyrics">Letra</button>
         <button type="button" class="mode-pill" data-now-mode="queue">Fila</button>
       </div>
-      <button type="button" class="icon-btn" id="now-close-btn" aria-label="Fechar player" title="Parar e fechar">✕</button>
+      <button type="button" class="icon-btn" id="now-close-btn" aria-label="Fechar player" title="Parar e fechar">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
     </div>
 
     <div class="now-body">
@@ -313,23 +367,25 @@
           </div>
         </div>
         <div class="now-stage-toggle">
-          <button type="button" class="text-link sm" id="toggle-video-btn">Mostrar vídeo</button>
+          <button type="button" class="pill-btn secondary sm" id="toggle-video-btn">Mostrar vídeo</button>
           <span class="muted xs" id="playback-notice"></span>
         </div>
 
         <div class="now-track-row">
           <div class="now-track-text">
-            <h2 id="now-title">—</h2>
-            <p id="now-artist">—</p>
+            <h2 id="now-title">Nenhuma música</h2>
+            <p id="now-artist">Selecione uma faixa</p>
           </div>
           <div class="row-gap">
-            <button type="button" class="icon-btn" id="now-like-btn" aria-label="Curtir">♡</button>
-            <button type="button" class="icon-btn" id="now-add-pl-btn" aria-label="Adicionar à playlist">+</button>
+            <button type="button" class="icon-btn" id="now-like-btn" aria-label="Curtir"></button>
+            <button type="button" class="icon-btn" id="now-add-pl-btn" aria-label="Adicionar à playlist">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </button>
           </div>
         </div>
 
         <div class="seek-wrap">
-          <input type="range" id="seek-slider" min="0" max="1000" value="0" />
+          <input type="range" id="seek-slider" min="0" max="1000" value="0" aria-label="Progresso da música" />
           <div class="seek-times">
             <span id="time-current">0:00</span>
             <span id="time-total">0:00</span>
@@ -337,11 +393,19 @@
         </div>
 
         <div class="transport-row">
-          <button type="button" class="icon-btn" id="btn-shuffle" aria-label="Aleatório">⇄</button>
-          <button type="button" class="icon-btn lg" id="btn-prev" aria-label="Anterior">⏮</button>
-          <button type="button" class="play-fab" id="btn-play" aria-label="Tocar ou pausar">▶</button>
-          <button type="button" class="icon-btn lg" id="btn-next" aria-label="Próxima">⏭</button>
-          <button type="button" class="icon-btn" id="btn-repeat" aria-label="Repetir">↻</button>
+          <button type="button" class="icon-btn" id="btn-shuffle" aria-label="Aleatório">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+          </button>
+          <button type="button" class="icon-btn lg" id="btn-prev" aria-label="Anterior">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><polygon points="19 20 9 12 19 4 19 20"/><rect x="4.5" y="4" width="2.5" height="16" rx="1"/></svg>
+          </button>
+          <button type="button" class="play-fab" id="btn-play" aria-label="Tocar ou pausar"></button>
+          <button type="button" class="icon-btn lg" id="btn-next" aria-label="Próxima">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 4 15 12 5 20 5 4"/><rect x="17" y="4" width="2.5" height="16" rx="1"/></svg>
+          </button>
+          <button type="button" class="icon-btn" id="btn-repeat" aria-label="Repetir">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+          </button>
         </div>
       </div>
 
@@ -364,7 +428,9 @@
     <div class="modal-sheet">
       <div class="section-row">
         <h3>Escolha seu tema</h3>
-        <button type="button" class="icon-btn sm" id="close-theme-modal">✕</button>
+        <button type="button" class="icon-btn sm" id="close-theme-modal" aria-label="Fechar">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
       <div class="theme-grid" id="theme-grid">
         <button type="button" class="theme-option" data-set-theme="obsidian"><span class="dot" style="background:#00E5FF"></span>Zynk Obsidian</button>
@@ -381,7 +447,9 @@
     <div class="modal-sheet">
       <div class="section-row">
         <h3>Adicionar à playlist</h3>
-        <button type="button" class="icon-btn sm" id="close-add-pl-modal">✕</button>
+        <button type="button" class="icon-btn sm" id="close-add-pl-modal" aria-label="Fechar">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
       <div id="add-pl-list" class="card-stack"></div>
     </div>
@@ -390,8 +458,9 @@
   <!-- Toast -->
   <div class="toast" id="toast" hidden></div>
 
-  <!-- Hidden HTML5 Audio element for Creator MP3s & previews -->
+  <!-- Native HTML5 Audio (Direct Creator Audio + Background Audio Session Keep-Alive) -->
   <audio id="direct-audio" playsinline preload="auto"></audio>
+  <audio id="bg-keepalive" playsinline loop preload="auto"></audio>
 
   <script src="https://www.youtube.com/iframe_api"></script>
   <script src="/app/app.js"></script>

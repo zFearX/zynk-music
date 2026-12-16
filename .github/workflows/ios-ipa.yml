@@ -1,0 +1,53 @@
+name: iOS IPA build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.2'
+          channel: stable
+          cache: true
+
+      - name: Install Dart dependencies
+        run: flutter pub get
+
+      - name: Ensure iOS deployment target 13.0+
+        run: |
+          if [ ! -f ios/Podfile ]; then
+            flutter precache --ios
+            cd ios && pod init && cd ..
+          fi
+          if grep -q "# platform :ios" ios/Podfile; then
+            sed -i '' "s/# platform :ios, '12.0'/platform :ios, '13.0'/g" ios/Podfile
+            sed -i '' "s/# platform :ios, '9.0'/platform :ios, '13.0'/g" ios/Podfile
+          fi
+          sed -i '' "s/IPHONEOS_DEPLOYMENT_TARGET = 12.0;/IPHONEOS_DEPLOYMENT_TARGET = 13.0;/g" ios/Runner.xcodeproj/project.pbxproj
+
+      - name: Build iOS release (unsigned)
+        run: flutter build ios --release --no-codesign
+
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p build/ios/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ios/ipa/Payload/
+          cd build/ios/ipa
+          zip -r -y ZynkMusic-iOS-v1.3.1-unsigned.ipa Payload
+          ls -lh ZynkMusic-iOS-v1.3.1-unsigned.ipa
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zynk-music-ios-ipa
+          path: build/ios/ipa/ZynkMusic-iOS-v1.3.1-unsigned.ipa
+          if-no-files-found: error
