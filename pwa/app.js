@@ -30,6 +30,8 @@
     playlists: loadJson(STORAGE_KEYS.playlists, []),
     recent: loadJson(STORAGE_KEYS.recent, []),
     searchHistory: loadJson(STORAGE_KEYS.history, []),
+    trendingTracks: [],
+    featuredArtists: [],
     creatorTracks: [],
     currentTrack: null,
     queue: [],
@@ -815,7 +817,101 @@
       recBlock.hidden = true;
     }
 
+    renderTrendingHome();
+    renderFeaturedArtistsHome();
     renderTrackList(document.getElementById('home-creators-list'), state.creatorTracks.slice(0, 10));
+  }
+
+  function renderTrendingHome() {
+    const spotlightEl = document.getElementById('home-spotlight');
+    const rowEl = document.getElementById('home-trending-row');
+    const list = state.trendingTracks || [];
+
+    if (list.length === 0) {
+      spotlightEl.hidden = true;
+      rowEl.innerHTML = '<div class="empty-card" style="width:100%">Carregando músicas em alta...</div>';
+      return;
+    }
+
+    const top = list[0];
+    spotlightEl.hidden = false;
+    spotlightEl.innerHTML = `
+      <div class="spotlight-card" id="spotlight-play-card">
+        <img class="spotlight-art" src="${esc(artworkFor(top))}" alt="" />
+        <div class="spotlight-body">
+          <span class="spotlight-badge">Top 1 em alta</span>
+          <h3>${esc(top.title)}</h3>
+          <p>${esc(top.artist)}</p>
+          <button type="button" class="pill-btn primary sm" id="spotlight-play-btn">${ICONS.play}<span>Ouvir agora</span></button>
+        </div>
+      </div>`;
+    const playTop = () => playTrack(top, list);
+    document.getElementById('spotlight-play-card').addEventListener('click', playTop);
+    document.getElementById('spotlight-play-btn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      playTop();
+    });
+
+    rowEl.innerHTML = list.map((t, idx) => {
+      const playing = state.currentTrack && state.currentTrack.id === t.id;
+      return `
+        <div class="trend-card ${playing ? 'is-playing' : ''}" data-trend-idx="${idx}">
+          <div class="trend-cover-wrap">
+            <img src="${esc(artworkFor(t))}" alt="" loading="lazy" />
+            <span class="trend-rank">#${idx + 1}</span>
+            <span class="trend-play-badge">${playing && state.isPlaying ? ICONS.pause : ICONS.play}</span>
+          </div>
+          <strong>${esc(t.title)}</strong>
+          <span>${esc(t.artist)}</span>
+        </div>`;
+    }).join('');
+
+    rowEl.querySelectorAll('[data-trend-idx]').forEach((card) => {
+      const idx = Number(card.dataset.trendIdx);
+      card.addEventListener('click', () => playTrack(list[idx], list));
+    });
+  }
+
+  function renderFeaturedArtistsHome() {
+    const block = document.getElementById('home-artists-block');
+    const row = document.getElementById('home-artists-row');
+    const artists = state.featuredArtists || [];
+    if (artists.length === 0) {
+      block.hidden = true;
+      return;
+    }
+    block.hidden = false;
+    row.innerHTML = artists.map((a) => `
+      <div class="artist-circle-card" data-artist-name="${esc(a.name)}">
+        <img src="${esc(a.pictureUrl || '/assets/zynk_icon.png')}" alt="" loading="lazy" />
+        <span>${esc(a.name)}</span>
+      </div>`).join('');
+    row.querySelectorAll('[data-artist-name]').forEach((card) => {
+      card.addEventListener('click', () => {
+        const name = card.dataset.artistName;
+        switchTab('search');
+        document.getElementById('search-input').value = name;
+        runSearch(name);
+      });
+    });
+  }
+
+  async function loadTrendingAndArtists() {
+    try {
+      const [trendResp, artResp] = await Promise.all([
+        fetch('/api/trending'),
+        fetch('/api/featured-artists'),
+      ]);
+      if (trendResp.ok) {
+        const td = await trendResp.json();
+        state.trendingTracks = td.tracks || [];
+      }
+      if (artResp.ok) {
+        const ad = await artResp.json();
+        state.featuredArtists = ad.artists || [];
+      }
+      renderHome();
+    } catch {}
   }
 
   async function loadCreatorTracks() {
@@ -1357,6 +1453,11 @@
     switchTab('search');
     setTimeout(() => document.getElementById('search-input').focus(), 80);
   });
+  document.getElementById('play-all-trending-btn').addEventListener('click', () => {
+    if (state.trendingTracks.length > 0) {
+      playTrack(state.trendingTracks[0], state.trendingTracks);
+    }
+  });
 
   document.getElementById('dismiss-ios-banner').addEventListener('click', () => {
     const banner = document.getElementById('ios-install-banner');
@@ -1517,6 +1618,7 @@
   renderHome();
   renderSearchHistory();
   renderLibrary();
+  loadTrendingAndArtists();
   loadCreatorTracks();
   handleAuthCallbackFromUrl().then(() => {
     if (state.user) {
