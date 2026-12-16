@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/app/styles.css?v=4" />
+  <link rel="stylesheet" href="/app/styles.css?v=5" />
 </head>
 <body>
   <div class="bg-orb bg-orb-1" aria-hidden="true"></div>
@@ -65,6 +65,9 @@
         <span class="brand-title">Zynk Music</span>
       </button>
       <div class="header-actions">
+        <button type="button" class="icon-btn" id="open-recap-btn" title="Recap" aria-label="Recap">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/></svg>
+        </button>
         <button type="button" class="icon-btn" id="open-theme-btn" title="Temas" aria-label="Temas">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
         </button>
@@ -185,16 +188,20 @@
         <div id="library-overview">
           <div class="section-row">
             <h1>Sua Biblioteca</h1>
-            <button type="button" class="pill-btn primary sm" id="new-playlist-btn">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-              <span>Nova Playlist</span>
-            </button>
+            <div class="row-gap">
+              <button type="button" class="pill-btn secondary sm" id="import-playlist-btn">Importar</button>
+              <button type="button" class="pill-btn primary sm" id="new-playlist-btn">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                <span>Nova</span>
+              </button>
+            </div>
           </div>
 
           <div class="segment-bar">
             <button type="button" class="seg-btn is-active" data-lib-tab="playlists">Playlists</button>
             <button type="button" class="seg-btn" data-lib-tab="liked">Curtidas</button>
             <button type="button" class="seg-btn" data-lib-tab="all">Todas</button>
+            <button type="button" class="seg-btn" id="reorder-playlists-btn" hidden>Ordem</button>
           </div>
 
           <div id="lib-playlists-panel">
@@ -263,6 +270,106 @@
         </div>
       </section>
 
+      <!-- VIEW: PERFIL DO ARTISTA (OVERLAY TAB) -->
+      <section class="view" id="view-artist" data-view="artist">
+        <button type="button" class="back-btn" id="artist-back-btn">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+          <span>Voltar</span>
+        </button>
+
+        <div id="artist-profile-loading" class="empty-card" hidden>Carregando perfil do artista...</div>
+
+        <div id="artist-profile-content" hidden>
+          <div class="artist-hero" id="artist-hero"></div>
+
+          <div class="artist-section">
+            <div class="section-row">
+              <h2>Populares</h2>
+            </div>
+            <div class="track-list" id="artist-top-tracks"></div>
+          </div>
+
+          <div class="artist-section" id="artist-albums-block" hidden>
+            <div class="section-row">
+              <h2>Discografia</h2>
+            </div>
+            <div class="h-scroll" id="artist-albums-row"></div>
+          </div>
+
+          <div class="artist-section" id="artist-related-block" hidden>
+            <div class="section-row">
+              <h2>Artistas parecidos</h2>
+            </div>
+            <div class="h-scroll" id="artist-related-row"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: RECAP -->
+      <section class="view" id="view-recap" data-view="recap">
+        <button type="button" class="back-btn" id="recap-back-btn">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+          <span>Voltar</span>
+        </button>
+        <div class="recap-banner">
+          <p class="eyebrow">ZYNK RECAP</p>
+          <h1>Seu resumo musical</h1>
+          <p class="muted sm">Contabiliza apenas faixas realmente ouvidas (mínimo de 15 segundos).</p>
+        </div>
+        <div class="recap-stats-grid" id="recap-stats-grid"></div>
+        <div class="glass-card">
+          <h3>Músicas mais ouvidas</h3>
+          <div class="card-stack" id="recap-top-tracks"></div>
+        </div>
+        <div class="glass-card">
+          <h3>Artistas mais ouvidos</h3>
+          <div class="card-stack" id="recap-top-artists"></div>
+        </div>
+      </section>
+
+      <!-- VIEW: ESTÚDIO DE CRIADORES -->
+      <section class="view" id="view-creator" data-view="creator">
+        <button type="button" class="back-btn" id="creator-back-btn">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+          <span>Voltar ao Perfil</span>
+        </button>
+        <div class="recap-banner">
+          <p class="eyebrow">ESTÚDIO CRIADOR ZYNK</p>
+          <h1>Publique suas músicas</h1>
+          <p class="muted sm">Suas faixas aparecem no seu Perfil, em Início e na aba Buscar para todos os usuários.</p>
+        </div>
+        <form class="glass-card" id="creator-publish-form">
+          <h3>Nova música</h3>
+          <input type="text" id="creator-title-input" placeholder="Nome da música" required />
+          <select id="creator-genre-select">
+            <option value="Trap">Trap</option>
+            <option value="Funk">Funk</option>
+            <option value="Arrocha">Arrocha</option>
+            <option value="Sertanejo">Sertanejo</option>
+            <option value="Pop">Pop</option>
+            <option value="Rock">Rock</option>
+            <option value="Eletrônica">Eletrônica</option>
+            <option value="MPB">MPB</option>
+            <option value="Independente">Independente</option>
+          </select>
+          <label class="file-label">
+            <span>Arquivo de áudio (MP3 / M4A / WAV até 14 MB)</span>
+            <input type="file" id="creator-audio-file" accept="audio/*,.mp3,.m4a,.wav" />
+          </label>
+          <input type="url" id="creator-link-input" placeholder="Ou cole o link do YouTube (opcional)" />
+          <label class="file-label">
+            <span>Foto da capa (JPG / PNG / WEBP até 4 MB — opcional)</span>
+            <input type="file" id="creator-cover-file" accept="image/*" />
+          </label>
+          <textarea id="creator-lyrics-input" rows="4" placeholder="Letra da música (texto normal ou sincronizada [00:15] Linha... — opcional)"></textarea>
+          <button type="submit" class="pill-btn primary full" id="creator-submit-btn">Publicar no Zynk Music</button>
+        </form>
+        <div class="glass-card">
+          <h3>Suas músicas publicadas</h3>
+          <div class="track-list" id="creator-my-tracks"></div>
+        </div>
+      </section>
+
       <!-- TAB: PERFIL -->
       <section class="view" id="view-profile" data-view="profile">
         <div class="glass-card profile-card" id="profile-header-card">
@@ -275,9 +382,9 @@
               <h2 id="profile-name">Visitante</h2>
               <p class="muted sm" id="profile-email">Entre com sua conta Google para sincronizar playlists.</p>
               <div class="social-counts" id="profile-social-counts" hidden>
-                <span><strong id="followers-count">0</strong> seguidores</span>
+                <button type="button" class="count-btn" id="open-followers-btn"><strong id="followers-count">0</strong> seguidores</button>
                 <span>&middot;</span>
-                <span><strong id="following-count">0</strong> seguindo</span>
+                <button type="button" class="count-btn" id="open-following-btn"><strong id="following-count">0</strong> seguindo</button>
               </div>
             </div>
           </div>
@@ -287,10 +394,25 @@
           </div>
 
           <div class="profile-actions row-gap" id="profile-logged-actions" hidden>
-            <button type="button" class="pill-btn secondary" id="sync-now-btn">Sincronizar agora</button>
-            <button type="button" class="pill-btn danger" id="logout-btn">Sair da conta</button>
+            <button type="button" class="pill-btn secondary sm" id="sync-now-btn">Sincronizar</button>
+            <button type="button" class="pill-btn secondary sm" id="edit-profile-btn">Editar nome</button>
+            <button type="button" class="pill-btn danger sm" id="logout-btn">Sair</button>
           </div>
           <p class="muted xs" id="sync-status-text"></p>
+        </div>
+
+        <!-- Quick Hub: Recap & Creator Studio -->
+        <div class="hub-grid">
+          <button type="button" class="hub-card" id="profile-recap-btn">
+            <span class="eyebrow">ESTATÍSTICAS</span>
+            <strong>Abrir Recap</strong>
+            <span class="muted xs">Minutos, top faixas e artistas</span>
+          </button>
+          <button type="button" class="hub-card" id="profile-creator-btn">
+            <span class="eyebrow">CRIADORES</span>
+            <strong>Estúdio Criador</strong>
+            <span class="muted xs">Postar música, capa e letra</span>
+          </button>
         </div>
 
         <!-- Find People -->
@@ -396,7 +518,7 @@
         <div class="now-track-row">
           <div class="now-track-text">
             <h2 id="now-title">Nenhuma música</h2>
-            <p id="now-artist">Selecione uma faixa</p>
+            <button type="button" class="now-artist-link" id="now-artist">Selecione uma faixa</button>
           </div>
           <div class="row-gap">
             <button type="button" class="icon-btn" id="now-like-btn" aria-label="Curtir"></button>
@@ -460,6 +582,11 @@
         <button type="button" class="theme-option" data-set-theme="amethyst"><span class="dot" style="background:#C084FC"></span>Velvet Amethyst</button>
         <button type="button" class="theme-option" data-set-theme="amber"><span class="dot" style="background:#FF8A00"></span>Sunset Amber</button>
         <button type="button" class="theme-option" data-set-theme="crimson"><span class="dot" style="background:#FF3B5C"></span>Crimson Pulse</button>
+        <button type="button" class="theme-option" data-set-theme="aurora"><span class="dot" style="background:#2DD4BF"></span>Aurora (Animado)</button>
+        <button type="button" class="theme-option" data-set-theme="cyberpulse"><span class="dot" style="background:#F43F5E"></span>Cyberpulse (Animado)</button>
+        <button type="button" class="theme-option" data-set-theme="nebula"><span class="dot" style="background:#A855F7"></span>Nebula (Animado)</button>
+        <button type="button" class="theme-option" data-set-theme="ocean"><span class="dot" style="background:#38BDF8"></span>Deep Ocean (Animado)</button>
+        <button type="button" class="theme-option" data-set-theme="matrix"><span class="dot" style="background:#22C55E"></span>Matrix (Animado)</button>
       </div>
     </div>
   </div>
@@ -477,6 +604,19 @@
     </div>
   </div>
 
+  <!-- Followers / Following Modal -->
+  <div class="modal-backdrop" id="social-list-modal" hidden>
+    <div class="modal-sheet">
+      <div class="section-row">
+        <h3 id="social-list-title">Seguidores</h3>
+        <button type="button" class="icon-btn sm" id="close-social-list-modal" aria-label="Fechar">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div id="social-list-body" class="social-results"></div>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div class="toast" id="toast" hidden></div>
 
@@ -490,6 +630,6 @@
   <audio id="bg-keepalive" playsinline loop preload="auto"></audio>
 
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script src="/app/app.js?v=4"></script>
+  <script src="/app/app.js?v=5"></script>
 </body>
 </html>
