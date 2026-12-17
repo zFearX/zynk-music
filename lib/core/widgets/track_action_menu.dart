@@ -4,14 +4,32 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/jam/controller/jam_controller.dart';
+import '../../features/library/controller/collab_playlist_controller.dart';
 import '../../features/library/controller/library_controller.dart';
 import '../../features/player/controller/player_controller.dart';
+import '../../services/sources/zynk_backend_service.dart';
 import '../models/playlist.dart';
 import '../models/track.dart';
 import 'playlist_cover.dart';
 import 'source_badge.dart';
 import 'track_artwork.dart';
 import 'mp3_download_dialog.dart';
+
+String buildShareTrackUrl(String baseUrl, Track track) {
+  final cleanBase = baseUrl.endsWith('/')
+      ? baseUrl.substring(0, baseUrl.length - 1)
+      : baseUrl;
+  return Uri.parse('$cleanBase/app').replace(
+    queryParameters: {
+      'playTitle': track.title,
+      'playArtist': track.artist,
+      if (track.artworkUrl != null && track.artworkUrl!.isNotEmpty)
+        'playArt': track.artworkUrl!,
+      if (track.sourceUri.isNotEmpty) 'playUri': track.sourceUri,
+      'playId': track.id,
+    },
+  ).toString();
+}
 
 /// Wraps any Track card or list tile to provide a rich desktop right-click
 /// context menu positioned directly at the cursor.
@@ -214,6 +232,10 @@ Future<void> showTrackContextMenu(
         child: _CtxItem(Icons.lyrics_rounded, 'Abrir letra sincronizada'),
       ),
       const PopupMenuItem(
+        value: 'share_link',
+        child: _CtxItem(Icons.share_rounded, 'Compartilhar link da música'),
+      ),
+      const PopupMenuItem(
         value: 'copy',
         child: _CtxItem(Icons.copy_rounded, 'Copiar nome da música'),
       ),
@@ -293,6 +315,17 @@ Future<void> showTrackContextMenu(
       }
       if (!ref.read(playerControllerProvider).showLyricsPanel) {
         ref.read(playerControllerProvider.notifier).toggleLyricsPanel();
+      }
+    case 'share_link':
+      final baseUrl = ref.read(backendUrlProvider);
+      final shareUrl = buildShareTrackUrl(baseUrl, track);
+      await Clipboard.setData(ClipboardData(text: shareUrl));
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Link da música copiado! Cole no WhatsApp ou Discord.'),
+          ),
+        );
       }
     case 'copy':
       await Clipboard.setData(
@@ -459,6 +492,25 @@ Future<void> showTrackActionSheet(
                   },
                 ),
               ListTile(
+                leading: const Icon(Icons.share_rounded),
+                title: const Text('Compartilhar link da música'),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  final baseUrl = ref.read(backendUrlProvider);
+                  final shareUrl = buildShareTrackUrl(baseUrl, track);
+                  await Clipboard.setData(ClipboardData(text: shareUrl));
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Link da música copiado! Cole no WhatsApp ou Discord.',
+                        ),
+                      ),
+                    );
+                  }
+                },
+              ),
+              ListTile(
                 leading: const Icon(Icons.playlist_add_rounded),
                 title: const Text('Adicionar à playlist'),
                 onTap: () {
@@ -533,6 +585,7 @@ Future<void> showAddToPlaylistDialog(
 ) async {
   final libraryState = ref.read(libraryControllerProvider);
   final playlists = libraryState.playlists;
+  final collabPlaylists = ref.read(collabPlaylistProvider).playlists;
 
   await showDialog<void>(
     context: context,
@@ -544,53 +597,102 @@ Future<void> showAddToPlaylistDialog(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (playlists.isEmpty)
+              if (playlists.isEmpty && collabPlaylists.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 16),
                   child: Text('Você ainda não tem playlists.'),
                 )
               else
                 ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 280),
-                  child: ListView.builder(
+                  constraints: const BoxConstraints(maxHeight: 320),
+                  child: ListView(
                     shrinkWrap: true,
-                    itemCount: playlists.length,
-                    itemBuilder: (_, index) {
-                      final pl = playlists[index];
-                      final alreadyIn = pl.trackIds.contains(track.id);
-                      return ListTile(
-                        leading: PlaylistCover(
-                          playlist: pl,
-                          tracks: libraryState.tracksForPlaylist(pl),
-                          width: 38,
-                          height: 38,
-                          borderRadius: 8,
-                          iconSize: 20,
-                        ),
-                        title: Text(pl.name),
-                        subtitle: Text('${pl.trackIds.length} faixas'),
-                        trailing: alreadyIn
-                            ? const Icon(Icons.check_circle_rounded, size: 20)
-                            : const Icon(Icons.add_rounded),
-                        onTap: () async {
-                          final added = await ref
-                              .read(libraryControllerProvider.notifier)
-                              .addTrackToPlaylist(pl.id, track);
-                          if (ctx.mounted) Navigator.pop(ctx);
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  added
-                                      ? 'Adicionada em "${pl.name}".'
-                                      : 'Já está em "${pl.name}".',
+                    children: [
+                      for (final pl in playlists)
+                        ListTile(
+                          leading: PlaylistCover(
+                            playlist: pl,
+                            tracks: libraryState.tracksForPlaylist(pl),
+                            width: 38,
+                            height: 38,
+                            borderRadius: 8,
+                            iconSize: 20,
+                          ),
+                          title: Text(pl.name),
+                          subtitle: Text('${pl.trackIds.length} faixas'),
+                          trailing: pl.trackIds.contains(track.id)
+                              ? const Icon(Icons.check_circle_rounded, size: 20)
+                              : const Icon(Icons.add_rounded),
+                          onTap: () async {
+                            final added = await ref
+                                .read(libraryControllerProvider.notifier)
+                                .addTrackToPlaylist(pl.id, track);
+                            if (ctx.mounted) Navigator.pop(ctx);
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    added
+                                        ? 'Adicionada em "${pl.name}".'
+                                        : 'Já está em "${pl.name}".',
+                                  ),
                                 ),
+                              );
+                            }
+                          },
+                        ),
+                      if (collabPlaylists.isNotEmpty) ...[
+                        const Divider(height: 16),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
+                          child: Text(
+                            'PLAYLISTS COLABORATIVAS',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.1,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                          ),
+                        ),
+                        for (final cpl in collabPlaylists)
+                          ListTile(
+                            leading: CircleAvatar(
+                              backgroundColor: Theme.of(context)
+                                  .colorScheme
+                                  .primary
+                                  .withValues(alpha: 0.16),
+                              child: Icon(
+                                Icons.group_rounded,
+                                size: 20,
+                                color: Theme.of(context).colorScheme.primary,
                               ),
-                            );
-                          }
-                        },
-                      );
-                    },
+                            ),
+                            title: Text(cpl.name),
+                            subtitle: Text(
+                              '${cpl.code} • ${cpl.tracks.length} faixas',
+                            ),
+                            trailing: const Icon(Icons.add_rounded),
+                            onTap: () async {
+                              final ok = await ref
+                                  .read(collabPlaylistProvider.notifier)
+                                  .addTrack(cpl.code, track);
+                              if (ctx.mounted) Navigator.pop(ctx);
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      ok
+                                          ? 'Adicionada na colaborativa "${cpl.name}".'
+                                          : 'Não foi possível adicionar.',
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
+                          ),
+                      ],
+                    ],
                   ),
                 ),
             ],

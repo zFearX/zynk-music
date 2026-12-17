@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -13,6 +14,7 @@ import '../../../core/widgets/track_action_menu.dart';
 import '../../../core/widgets/track_artwork.dart';
 import '../../player/controller/player_controller.dart';
 import '../../../services/sources/music_source_service.dart';
+import '../controller/collab_playlist_controller.dart';
 import '../controller/library_controller.dart';
 import 'import_playlist_dialog.dart';
 
@@ -25,11 +27,12 @@ class LibraryScreen extends ConsumerStatefulWidget {
   ConsumerState<LibraryScreen> createState() => _LibraryScreenState();
 }
 
-enum _LibraryTab { playlists, liked, local, all }
+enum _LibraryTab { playlists, collab, liked, local, all }
 
 class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   _LibraryTab _tab = _LibraryTab.playlists;
   String? _openPlaylistId;
+  String? _openCollabCode;
   bool _isReorderingPlaylists = false;
 
   @override
@@ -50,8 +53,21 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   @override
   Widget build(BuildContext context) {
     final library = ref.watch(libraryControllerProvider);
+    final collabState = ref.watch(collabPlaylistProvider);
     final creds = ref.watch(sourceCredentialsProvider);
     final themeState = ref.watch(zynkThemeProvider);
+
+    if (_openCollabCode != null) {
+      final cpl = collabState.playlists
+          .where((p) => p.code == _openCollabCode)
+          .firstOrNull;
+      if (cpl != null) {
+        return _CollabPlaylistDetailView(
+          playlist: cpl,
+          onBack: () => setState(() => _openCollabCode = null),
+        );
+      }
+    }
 
     if (_openPlaylistId != null) {
       final playlist = library.playlists
@@ -185,6 +201,17 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               onSelected: (_) => setState(() => _tab = _LibraryTab.playlists),
             ),
             ChoiceChip(
+              label: Text('Colaborativas (${collabState.playlists.length})'),
+              selected: _tab == _LibraryTab.collab,
+              onSelected: (_) {
+                setState(() {
+                  _tab = _LibraryTab.collab;
+                  _isReorderingPlaylists = false;
+                });
+                ref.read(collabPlaylistProvider.notifier).refresh();
+              },
+            ),
+            ChoiceChip(
               label: Text('Curtidas (${library.likedTracks.length})'),
               selected: _tab == _LibraryTab.liked,
               onSelected: (_) => setState(() {
@@ -208,7 +235,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                 _isReorderingPlaylists = false;
               }),
             ),
-            if (_tab == _LibraryTab.playlists && library.playlists.length > 1)
+            if (_tab == _LibraryTab.playlists && library.playlists.isNotEmpty)
               _isReorderingPlaylists
                   ? FilledButton.tonalIcon(
                       onPressed: () =>
@@ -217,8 +244,19 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                       label: const Text('Concluir ordem'),
                     )
                   : OutlinedButton.icon(
-                      onPressed: () =>
-                          setState(() => _isReorderingPlaylists = true),
+                      onPressed: () {
+                        if (library.playlists.length < 2) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Crie pelo menos 2 playlists para alterar a ordem.',
+                              ),
+                            ),
+                          );
+                          return;
+                        }
+                        setState(() => _isReorderingPlaylists = true);
+                      },
                       icon: const Icon(Icons.swap_vert_rounded, size: 18),
                       label: const Text('Reordenar playlists'),
                     ),
@@ -238,6 +276,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   playlists: library.playlists,
                   onOpen: (id) => setState(() => _openPlaylistId = id),
                 )
+        else if (_tab == _LibraryTab.collab)
+          _CollabPlaylistsSection(
+            playlists: collabState.playlists,
+            isLoading: collabState.isLoading,
+            onOpen: (code) => setState(() => _openCollabCode = code),
+          )
         else if (_tab == _LibraryTab.liked)
           _TrackListSection(
             tracks: library.likedTracks,
@@ -286,18 +330,20 @@ class _PlaylistsGrid extends ConsumerWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final cols = constraints.maxWidth >= 960
-            ? 4
-            : (constraints.maxWidth >= 600 ? 2 : 1);
+        final cols = constraints.maxWidth >= 1040
+            ? 5
+            : (constraints.maxWidth >= 780
+                ? 4
+                : (constraints.maxWidth >= 520 ? 3 : 2));
         return GridView.builder(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           itemCount: playlists.length,
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: cols,
-            crossAxisSpacing: 14,
-            mainAxisSpacing: 14,
-            mainAxisExtent: 196,
+            crossAxisSpacing: 16,
+            mainAxisSpacing: 16,
+            childAspectRatio: 0.76,
           ),
           itemBuilder: (context, index) {
             final pl = playlists[index];
@@ -310,73 +356,90 @@ class _PlaylistsGrid extends ConsumerWidget {
                   .read(libraryControllerProvider.notifier)
                   .deletePlaylist(pl.id),
               child: Card(
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: () => onOpen(pl.id),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          PlaylistCover(
-                            playlist: pl,
-                            tracks: plTracks,
-                            width: 56,
-                            height: 56,
-                            borderRadius: 14,
-                            iconSize: 28,
-                          ),
-                          const Spacer(),
-                          FilledButton(
-                            onPressed: () {
-                              if (plTracks.isNotEmpty) {
-                                ref
-                                    .read(playerControllerProvider.notifier)
-                                    .playTrack(plTracks.first,
-                                        contextQueue: plTracks);
-                              }
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => onOpen(pl.id),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: LayoutBuilder(
+                            builder: (ctx, box) {
+                              final side = box.maxWidth < box.maxHeight
+                                  ? box.maxWidth
+                                  : box.maxHeight;
+                              return Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  PlaylistCover(
+                                    playlist: pl,
+                                    tracks: plTracks,
+                                    width: side,
+                                    height: side,
+                                    borderRadius: 14,
+                                    iconSize: 44,
+                                  ),
+                                  Positioned(
+                                    right: 8,
+                                    bottom: 8,
+                                    child: FilledButton(
+                                      onPressed: () {
+                                        if (plTracks.isNotEmpty) {
+                                          ref
+                                              .read(
+                                                playerControllerProvider
+                                                    .notifier,
+                                              )
+                                              .playTrack(
+                                                plTracks.first,
+                                                contextQueue: plTracks,
+                                              );
+                                        }
+                                      },
+                                      style: FilledButton.styleFrom(
+                                        shape: const CircleBorder(),
+                                        padding: const EdgeInsets.all(10),
+                                        minimumSize: const Size(40, 40),
+                                        elevation: 6,
+                                      ),
+                                      child: const Icon(
+                                        Icons.play_arrow_rounded,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              );
                             },
-                            style: FilledButton.styleFrom(
-                              shape: const CircleBorder(),
-                              padding: const EdgeInsets.all(10),
-                              minimumSize: const Size(40, 40),
-                            ),
-                            child: const Icon(Icons.play_arrow_rounded),
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        pl.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        pl.description.isEmpty
-                            ? 'Playlist pessoal'
-                            : pl.description,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      const Spacer(),
-                      Text(
-                        '${pl.trackIds.length} músicas',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: Theme.of(context).colorScheme.primary,
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 10),
+                        Text(
+                          pl.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${pl.trackIds.length} músicas',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
             );
           },
         );
@@ -733,13 +796,41 @@ class _PlaylistDetailViewState extends ConsumerState<_PlaylistDetailView> {
             runSpacing: 16,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              PlaylistCover(
-                playlist: playlist,
-                tracks: tracks,
-                width: 118,
-                height: 118,
-                borderRadius: 18,
-                iconSize: 52,
+              Tooltip(
+                message: 'Clique para alterar a capa da playlist',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(18),
+                  onTap: () =>
+                      _showEditPlaylistDialog(context, ref, playlist, tracks),
+                  child: Stack(
+                    children: [
+                      PlaylistCover(
+                        playlist: playlist,
+                        tracks: tracks,
+                        width: 132,
+                        height: 132,
+                        borderRadius: 18,
+                        iconSize: 52,
+                      ),
+                      Positioned(
+                        right: 6,
+                        bottom: 6,
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.68),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.photo_camera_rounded,
+                            size: 16,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -787,6 +878,33 @@ class _PlaylistDetailViewState extends ConsumerState<_PlaylistDetailView> {
                                 .playShuffled(tracks),
                         icon: const Icon(Icons.shuffle_rounded, size: 18),
                         label: const Text('Aleatório'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          final created = await ref
+                              .read(collabPlaylistProvider.notifier)
+                              .create(
+                                name: playlist.name,
+                                description: playlist.description,
+                                initialTracks: tracks,
+                              );
+                          if (context.mounted && created != null) {
+                            await Clipboard.setData(
+                              ClipboardData(text: created.code),
+                            );
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Playlist colaborativa criada! Código ${created.code} copiado.',
+                                  ),
+                                ),
+                              );
+                            }
+                          }
+                        },
+                        icon: const Icon(Icons.group_add_rounded, size: 18),
+                        label: const Text('Tornar Colaborativa'),
                       ),
                       OutlinedButton.icon(
                         onPressed: () =>
@@ -1126,4 +1244,349 @@ Future<void> _showEditPlaylistDialog(
       );
     },
   );
+}
+
+class _CollabPlaylistsSection extends ConsumerWidget {
+  const _CollabPlaylistsSection({
+    required this.playlists,
+    required this.isLoading,
+    required this.onOpen,
+  });
+
+  final List<CollabPlaylist> playlists;
+  final bool isLoading;
+  final ValueChanged<String> onOpen;
+
+  Future<void> _showCreateCollabDialog(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final ctrl = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Nova Playlist Colaborativa'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Nome da playlist',
+            hintText: 'Ex: Viagem com a galera',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final name = ctrl.text.trim();
+              if (name.isEmpty) return;
+              final created = await ref
+                  .read(collabPlaylistProvider.notifier)
+                  .create(name: name);
+              if (ctx.mounted) Navigator.pop(ctx);
+              if (created != null && context.mounted) {
+                await Clipboard.setData(ClipboardData(text: created.code));
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Colaborativa criada! Código ${created.code} copiado.',
+                      ),
+                    ),
+                  );
+                }
+                onOpen(created.code);
+              }
+            },
+            child: const Text('Criar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showJoinCollabDialog(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final ctrl = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Entrar em Playlist Colaborativa'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          textCapitalization: TextCapitalization.characters,
+          decoration: const InputDecoration(
+            labelText: 'Código de convite',
+            hintText: 'Ex: COLLAB-4821',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final raw = ctrl.text.trim();
+              if (raw.isEmpty) return;
+              try {
+                final joined = await ref
+                    .read(collabPlaylistProvider.notifier)
+                    .join(raw);
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (joined != null) onOpen(joined.code);
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        e.toString().replaceFirst('Exception: ', ''),
+                      ),
+                    ),
+                  );
+                }
+              }
+            },
+            child: const Text('Entrar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final themeState = ref.watch(zynkThemeProvider);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            FilledButton.icon(
+              onPressed: () => _showCreateCollabDialog(context, ref),
+              icon: const Icon(Icons.group_add_rounded, size: 18),
+              label: const Text('Criar Colaborativa'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => _showJoinCollabDialog(context, ref),
+              icon: const Icon(Icons.vpn_key_rounded, size: 18),
+              label: const Text('Entrar com código'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        if (isLoading && playlists.isEmpty)
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: CircularProgressIndicator(),
+            ),
+          )
+        else if (playlists.isEmpty)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                'Crie uma playlist colaborativa e envie o código COLLAB para seus amigos adicionarem músicas juntos!',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: themeState.preset.textSecondary),
+              ),
+            ),
+          )
+        else
+          for (final pl in playlists)
+            Card(
+              margin: const EdgeInsets.only(bottom: 10),
+              child: ListTile(
+                onTap: () => onOpen(pl.code),
+                leading: CircleAvatar(
+                  backgroundColor: themeState.accent.withValues(alpha: 0.16),
+                  child: Icon(Icons.group_rounded, color: themeState.accent),
+                ),
+                title: Text(
+                  pl.name,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  '${pl.code} • ${pl.tracks.length} músicas • ${pl.memberIds.length} participante(s)',
+                ),
+                trailing: IconButton(
+                  tooltip: 'Copiar código',
+                  icon: const Icon(Icons.copy_rounded, size: 18),
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: pl.code));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Código ${pl.code} copiado!')),
+                    );
+                  },
+                ),
+              ),
+            ),
+      ],
+    );
+  }
+}
+
+class _CollabPlaylistDetailView extends ConsumerWidget {
+  const _CollabPlaylistDetailView({
+    required this.playlist,
+    required this.onBack,
+  });
+
+  final CollabPlaylist playlist;
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final themeState = ref.watch(zynkThemeProvider);
+    final tracks = playlist.tracks;
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 120),
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: onBack,
+            icon: const Icon(Icons.arrow_back_rounded),
+            label: const Text('Voltar às Colaborativas'),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            gradient: LinearGradient(
+              colors: [
+                themeState.accent.withValues(alpha: 0.24),
+                themeState.preset.surface,
+              ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            border: Border.all(color: themeState.accent.withValues(alpha: 0.35)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'PLAYLIST COLABORATIVA • ${playlist.code}',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.4,
+                  color: themeState.accent,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                playlist.name,
+                style: Theme.of(context).textTheme.headlineMedium,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Criada por ${playlist.ownerName} • ${playlist.memberIds.length} participante(s) • ${tracks.length} faixas',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                children: [
+                  FilledButton.icon(
+                    onPressed: tracks.isEmpty
+                        ? null
+                        : () => ref
+                            .read(playerControllerProvider.notifier)
+                            .playTrack(tracks.first, contextQueue: tracks),
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    label: const Text('Tocar'),
+                  ),
+                  FilledButton.tonalIcon(
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: playlist.code));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            'Código ${playlist.code} copiado! Mande para seus amigos.',
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.copy_rounded, size: 17),
+                    label: Text('Copiar ${playlist.code}'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () =>
+                        ref.read(collabPlaylistProvider.notifier).refresh(),
+                    icon: const Icon(Icons.refresh_rounded, size: 17),
+                    label: const Text('Atualizar'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      await ref
+                          .read(collabPlaylistProvider.notifier)
+                          .leaveOrDelete(playlist.code);
+                      onBack();
+                    },
+                    icon: const Icon(Icons.exit_to_app_rounded, size: 17),
+                    label: const Text('Sair / Excluir'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+        if (tracks.isEmpty)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(
+                child: Text(
+                  'Ainda sem músicas. Use "Adicionar à playlist" em qualquer faixa para colocar aqui!',
+                ),
+              ),
+            ),
+          )
+        else
+          for (final track in tracks)
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+              leading: TrackArtwork(track: track, size: 46, showSourceDot: true),
+              title: Text(
+                track.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text(
+                track.artist,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: IconButton(
+                tooltip: 'Remover da colaborativa',
+                icon: const Icon(Icons.remove_circle_outline_rounded, size: 20),
+                onPressed: () => ref
+                    .read(collabPlaylistProvider.notifier)
+                    .removeTrack(playlist.code, track.id),
+              ),
+              onTap: () => ref
+                  .read(playerControllerProvider.notifier)
+                  .playTrack(track, contextQueue: tracks),
+            ),
+      ],
+    );
+  }
 }

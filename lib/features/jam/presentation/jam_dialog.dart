@@ -119,7 +119,8 @@ class _ZynkJamDialogState extends ConsumerState<_ZynkJamDialog> {
                     spacing: 10,
                     runSpacing: 10,
                     children: jam.members.map((member) {
-                      return Container(
+                      final canTransfer = jam.isHost && !member.isHost;
+                      final chip = Container(
                         padding: const EdgeInsets.fromLTRB(6, 5, 12, 5),
                         decoration: BoxDecoration(
                           color: themeState.preset.surfaceElevated,
@@ -171,7 +172,37 @@ class _ZynkJamDialogState extends ConsumerState<_ZynkJamDialog> {
                                 color: member.isHost ? themeState.accent : null,
                               ),
                             ),
+                            if (canTransfer) ...[
+                              const SizedBox(width: 6),
+                              Icon(
+                                Icons.swap_horiz_rounded,
+                                size: 15,
+                                color: themeState.accent,
+                              ),
+                            ],
                           ],
+                        ),
+                      );
+                      if (!canTransfer) return chip;
+                      return Tooltip(
+                        message: 'Passar controle de Host para ${member.name}',
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () async {
+                            final ok = await ref
+                                .read(jamControllerProvider.notifier)
+                                .transferHost(member.id);
+                            if (ok && context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    '${member.name} agora é o Host da sala!',
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                          child: chip,
                         ),
                       );
                     }).toList(),

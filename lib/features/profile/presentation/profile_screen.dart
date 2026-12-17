@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/zynk_theme.dart';
@@ -14,12 +13,12 @@ import '../../../core/widgets/playlist_cover.dart';
 import '../../../core/widgets/track_artwork.dart';
 import '../../../core/widgets/user_avatar.dart';
 import '../../../services/sources/zynk_backend_service.dart';
-import '../../../services/sync/cloud_sync_service.dart';
 import '../../artist/controller/artist_social_controller.dart';
 import '../../auth/controller/auth_controller.dart';
 import '../../auth/presentation/edit_profile_dialog.dart';
 import '../../library/controller/library_controller.dart';
 import '../../player/controller/player_controller.dart';
+import '../controller/friend_activity_controller.dart';
 import '../controller/social_profile_controller.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
@@ -37,7 +36,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
   late final TabController _tabController;
   final _searchCtrl = TextEditingController();
   Timer? _searchDebounce;
-  bool _isCloudSyncing = false;
   List<Track> _creatorTracks = const [];
 
   bool get _isOwnProfile {
@@ -138,7 +136,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     final library = ref.watch(libraryControllerProvider);
     final followedArtists = ref.watch(followedArtistsProvider);
     final social = ref.watch(socialProfileProvider);
-    final cloudSync = ref.watch(cloudSyncProvider);
     final isWide = MediaQuery.sizeOf(context).width >= 760;
 
     final isOwn = _isOwnProfile;
@@ -290,54 +287,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                         icon: const Icon(Icons.edit_rounded, size: 17),
                         label: const Text('Editar perfil'),
                       ),
-                      if (me?.canSyncCloud == true)
-                        OutlinedButton.icon(
-                          onPressed: _isCloudSyncing
-                              ? null
-                              : () async {
-                                  setState(() => _isCloudSyncing = true);
-                                  try {
-                                    final res = await ref
-                                        .read(cloudSyncProvider.notifier)
-                                        .uploadBackup(me!);
-                                    await ref
-                                        .read(socialProfileProvider.notifier)
-                                        .syncMyPublicProfile();
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            'Sincronizado: ${res.playlists} playlists e ${res.tracks} músicas!',
-                                          ),
-                                        ),
-                                      );
-                                    }
-                                  } catch (_) {} finally {
-                                    if (mounted) {
-                                      setState(() => _isCloudSyncing = false);
-                                    }
-                                  }
-                                },
-                          icon: (_isCloudSyncing || cloudSync.isSyncing)
-                              ? const SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : Icon(
-                                  Icons.cloud_done_rounded,
-                                  size: 17,
-                                  color: themeState.accent,
-                                ),
-                          label: Text(
-                            cloudSync.lastSyncedAt != null
-                                ? 'Auto-sync • ${DateFormat('HH:mm').format(cloudSync.lastSyncedAt!)}'
-                                : 'Sincronizar agora',
-                          ),
-                        ),
                       IconButton(
                         tooltip: 'Temas & Layout',
                         onPressed: () => context.go('/settings'),
@@ -443,6 +392,140 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     );
   }
 
+  Widget _buildFriendsListeningCard(
+    BuildContext context,
+    ZynkThemeState themeState,
+  ) {
+    final activityState = ref.watch(friendActivityProvider);
+    final activities = activityState.activities;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 8,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.headphones_rounded,
+                      size: 20,
+                      color: themeState.accent,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Amigos ouvindo agora',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                    ),
+                    const SizedBox(width: 6),
+                    IconButton(
+                      tooltip: 'Atualizar atividade',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: activityState.isLoading
+                          ? null
+                          : () => ref
+                              .read(friendActivityProvider.notifier)
+                              .refreshFriendsActivity(),
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                    ),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Mostrar o que ouço',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: themeState.preset.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Switch(
+                      value: activityState.shareListeningActivity,
+                      onChanged: (v) => ref
+                          .read(friendActivityProvider.notifier)
+                          .setShareListeningActivity(v),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (activities.isEmpty)
+              Text(
+                'Nenhum amigo que você segue está ouvindo música agora. Siga amigos na aba "Encontrar Pessoas" para ver ao vivo!',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: themeState.preset.textSecondary,
+                ),
+              )
+            else
+              for (final act in activities)
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(vertical: 2),
+                  leading: Stack(
+                    children: [
+                      ZynkUserAvatar(
+                        photoUrl: act.photoUrl,
+                        initials: act.initials,
+                        accent: themeState.accent,
+                        radius: 21,
+                      ),
+                      Positioned(
+                        right: 0,
+                        bottom: 0,
+                        child: Container(
+                          width: 10,
+                          height: 10,
+                          decoration: BoxDecoration(
+                            color: act.isPlaying
+                                ? const Color(0xFF1DB954)
+                                : themeState.preset.textSecondary,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: themeState.preset.surface,
+                              width: 1.5,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  title: Text(
+                    act.displayName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    '${act.track.title} • ${act.track.artist}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: FilledButton.tonalIcon(
+                    onPressed: () => ref
+                        .read(playerControllerProvider.notifier)
+                        .playTrack(act.track),
+                    icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                    label: const Text('Ouvir'),
+                  ),
+                ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildOverviewTab(
     BuildContext context, {
     required ZynkThemeState themeState,
@@ -474,6 +557,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         130,
       ),
       children: [
+        if (isOwn) ...[
+          _buildFriendsListeningCard(context, themeState),
+          const SizedBox(height: 22),
+        ],
         if (_creatorTracks.isNotEmpty) ...[
           Row(
             children: [

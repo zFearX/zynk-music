@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/app/styles.css?v=8" />
+  <link rel="stylesheet" href="/app/styles.css?v=11" />
 </head>
 <body>
   <div class="bg-orb bg-orb-1" aria-hidden="true"></div>
@@ -102,6 +102,9 @@
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
           <span>Buscar músicas, artistas ou criadores...</span>
         </button>
+
+        <!-- Shared Track Deep-Link Card -->
+        <div id="shared-track-card" hidden></div>
 
         <!-- Featured #1 Trending Spotlight -->
         <div id="home-spotlight" hidden></div>
@@ -199,6 +202,7 @@
 
           <div class="segment-bar">
             <button type="button" class="seg-btn is-active" data-lib-tab="playlists">Playlists</button>
+            <button type="button" class="seg-btn" data-lib-tab="collab">Colaborativas</button>
             <button type="button" class="seg-btn" data-lib-tab="liked">Curtidas</button>
             <button type="button" class="seg-btn" data-lib-tab="all">Todas</button>
             <button type="button" class="seg-btn" id="reorder-playlists-btn" hidden>Ordem</button>
@@ -206,6 +210,14 @@
 
           <div id="lib-playlists-panel">
             <div class="playlist-grid" id="lib-playlists-grid"></div>
+          </div>
+
+          <div id="lib-collab-panel" hidden>
+            <div class="row-gap" style="margin-bottom:12px">
+              <button type="button" class="pill-btn primary sm" id="collab-create-btn">Criar Colaborativa</button>
+              <button type="button" class="pill-btn secondary sm" id="collab-join-btn">Entrar com código</button>
+            </div>
+            <div class="card-stack" id="lib-collab-list"></div>
           </div>
 
           <div id="lib-liked-panel" hidden>
@@ -394,7 +406,6 @@
           </div>
 
           <div class="profile-actions row-gap" id="profile-logged-actions" hidden>
-            <button type="button" class="pill-btn secondary sm" id="sync-now-btn">Sincronizar</button>
             <button type="button" class="pill-btn secondary sm" id="edit-profile-btn">Editar nome</button>
             <button type="button" class="pill-btn danger sm" id="logout-btn">Sair</button>
           </div>
@@ -413,6 +424,21 @@
             <strong>Estúdio Criador</strong>
             <span class="muted xs">Postar música, capa e letra</span>
           </button>
+        </div>
+
+        <!-- Friends Listening Now -->
+        <div class="glass-card" id="friends-activity-card">
+          <div class="section-row" style="margin-bottom:4px">
+            <h3>Amigos ouvindo agora</h3>
+            <button type="button" class="text-link" id="refresh-friends-activity-btn">Atualizar</button>
+          </div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text-muted);cursor:pointer">
+            <input type="checkbox" id="share-activity-toggle" checked />
+            <span>Mostrar o que estou ouvindo para meus seguidores</span>
+          </label>
+          <div class="social-results" id="friends-activity-list">
+            <p class="muted sm">Nenhum amigo que você segue está ouvindo música agora.</p>
+          </div>
         </div>
 
         <!-- Find People -->
@@ -521,6 +547,9 @@
             <button type="button" class="now-artist-link" id="now-artist">Selecione uma faixa</button>
           </div>
           <div class="row-gap">
+            <button type="button" class="icon-btn" id="now-share-btn" aria-label="Compartilhar música" title="Compartilhar link">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+            </button>
             <button type="button" class="icon-btn" id="now-like-btn" aria-label="Curtir"></button>
             <button type="button" class="icon-btn" id="now-add-pl-btn" aria-label="Adicionar à playlist">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -630,6 +659,6 @@
   <audio id="bg-keepalive" playsinline loop preload="auto"></audio>
 
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script src="/app/app.js?v=8"></script>
+  <script src="/app/app.js?v=11"></script>
 </body>
 </html>

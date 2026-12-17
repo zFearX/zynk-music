@@ -276,6 +276,36 @@ class JamController extends Notifier<JamState> {
     }
   }
 
+  Future<bool> transferHost(String targetMemberId) async {
+    if (!state.isInRoom || !state.isHost) return false;
+    if (targetMemberId.isEmpty || targetMemberId == state.memberId) {
+      return false;
+    }
+    final baseUrl = ref.read(backendUrlProvider);
+    try {
+      final resp = await http
+          .post(
+            Uri.parse('$baseUrl/api/jam/${state.roomCode}/transfer-host'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'memberId': state.memberId,
+              'newHostId': targetMemberId,
+            }),
+          )
+          .timeout(const Duration(seconds: 12));
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        state = state.copyWith(
+          hostName: (data['hostName'] as String?) ?? state.hostName,
+          isHost: data['hostId'] == state.memberId,
+          members: _parseMembers(data),
+        );
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
   Future<void> addTrackToRoomQueue(Track track) async {
     if (!state.isInRoom) return;
     final baseUrl = ref.read(backendUrlProvider);
@@ -364,6 +394,7 @@ class JamController extends Notifier<JamState> {
           state = state.copyWith(
             hostName: (data['hostName'] as String?) ?? state.hostName,
             userName: myName,
+            isHost: data['hostId'] == state.memberId,
             members: _parseMembers(data),
             sharedQueue: queue,
           );

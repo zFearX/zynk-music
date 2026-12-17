@@ -40,15 +40,15 @@ const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
 const GOOGLE_CLIENT_SECRET = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
 const SUPABASE_ANON_KEY = (process.env.SUPABASE_ANON_KEY || '').trim();
-const APP_LATEST_VERSION = (process.env.APP_LATEST_VERSION || '1.3.1').trim();
-const APP_LATEST_BUILD = Number(process.env.APP_LATEST_BUILD || 8);
+const APP_LATEST_VERSION = (process.env.APP_LATEST_VERSION || '1.4.0').trim();
+const APP_LATEST_BUILD = Number(process.env.APP_LATEST_BUILD || 9);
 const APP_WINDOWS_URL = (process.env.APP_WINDOWS_URL || '').trim();
 const APP_ANDROID_URL = (process.env.APP_ANDROID_URL || '').trim();
 const APP_RELEASE_NOTES = (process.env.APP_RELEASE_NOTES || 'Zynk Music pronto para ouvir com amigos!').trim();
 const GITHUB_REPO = (process.env.GITHUB_REPO || 'zFearX/zynk-music').trim();
 const WEBSITE_DIR = path.join(__dirname, '..', 'website');
 const PWA_DIR = path.join(__dirname, '..', 'pwa');
-const PWA_BUILD_REV = '9'; // Bump to trigger Render deploy when only pwa/website changes
+const PWA_BUILD_REV = '11'; // Bump to trigger Render deploy when only pwa/website changes
 const ICON_FILE = path.join(__dirname, '..', 'assets', 'icon', 'zynk_icon.png');
 let githubReleaseCache = null;
 let githubReleasesListCache = null;
@@ -68,6 +68,111 @@ const blockedVideoIds = new Set();
 let ytSearchApiExhaustedUntil = 0;
 let trendingCache = null;
 const CACHE_TTL_MS = 1000 * 60 * 30; // 30 minutes
+
+// --- LIVE FRIEND ACTIVITY ("OUVINDO AGORA") & COLLABORATIVE PLAYLISTS ---
+const friendActivityMap = new Map();
+let friendActivityLoaded = false;
+const collabPlaylistsMap = new Map();
+let collabPlaylistsLoaded = false;
+
+async function ensureFriendActivityLoaded() {
+  if (friendActivityLoaded || !SUPABASE_URL || !SUPABASE_ANON_KEY) return;
+  friendActivityLoaded = true;
+  try {
+    const resp = await fetch(
+      `${SUPABASE_URL}/rest/v1/zynk_friend_activity?select=*&order=updated_at.desc&limit=200`,
+      {
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+        },
+      },
+    );
+    if (resp.ok) {
+      const rows = await resp.json();
+      if (Array.isArray(rows)) {
+        for (const r of rows) {
+          if (!r?.user_id) continue;
+          friendActivityMap.set(r.user_id, {
+            userId: r.user_id,
+            displayName: r.display_name || 'Ouvinte',
+            photoUrl: r.photo_url || null,
+            track: r.track_json || null,
+            isPlaying: Boolean(r.is_playing),
+            isVisible: r.is_visible !== false,
+            updatedAt: r.updated_at || new Date().toISOString(),
+          });
+        }
+      }
+    }
+  } catch (_) {}
+}
+
+async function ensureCollabPlaylistsLoaded() {
+  if (collabPlaylistsLoaded || !SUPABASE_URL || !SUPABASE_ANON_KEY) return;
+  collabPlaylistsLoaded = true;
+  try {
+    const resp = await fetch(
+      `${SUPABASE_URL}/rest/v1/zynk_collab_playlists?select=*&order=updated_at.desc&limit=300`,
+      {
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+        },
+      },
+    );
+    if (resp.ok) {
+      const rows = await resp.json();
+      if (Array.isArray(rows)) {
+        for (const r of rows) {
+          if (!r?.code) continue;
+          collabPlaylistsMap.set(r.code, {
+            code: r.code,
+            name: r.name || 'Playlist Colaborativa',
+            description: r.description || '',
+            ownerId: r.owner_id || '',
+            ownerName: r.owner_name || 'Criador',
+            coverImageUrl: r.cover_image_url || null,
+            memberIds: Array.isArray(r.member_ids) ? r.member_ids : [],
+            tracks: Array.isArray(r.tracks_json) ? r.tracks_json : [],
+            updatedAt: r.updated_at || new Date().toISOString(),
+          });
+        }
+      }
+    }
+  } catch (_) {}
+}
+
+async function saveCollabPlaylistSupabase(pl) {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return;
+  try {
+    await fetch(`${SUPABASE_URL}/rest/v1/zynk_collab_playlists`, {
+      method: 'POST',
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates',
+      },
+      body: JSON.stringify({
+        code: pl.code,
+        name: pl.name,
+        description: pl.description || '',
+        owner_id: pl.ownerId,
+        owner_name: pl.ownerName,
+        cover_image_url: pl.coverImageUrl || null,
+        member_ids: pl.memberIds || [],
+        tracks_json: pl.tracks || [],
+        updated_at: pl.updatedAt || new Date().toISOString(),
+      }),
+    });
+  } catch (_) {}
+}
+
+function generateCollabCode() {
+  const digits = Math.floor(1000 + Math.random() * 9000);
+  return `COLLAB-${digits}`;
+}
 
 // Load persistent resolve + blocked video cache from disk for instant startup
 function loadDiskCache() {
@@ -1822,7 +1927,30 @@ function parseLrcLines(lrc = '') {
 }
 
 async function fetchSyncedLyrics(title, artist, album = '', durationSec = 0) {
-  const cacheKey = `${normalizeText(artist)}::${normalizeText(title)}`;
+  // Clean search/YouTube title & artist noise so tracks played from Buscar match reliably
+  const cleanArtist = String(artist || '')
+    .replace(/\s*-\s*topic\b/gi, '')
+    .replace(/\b(vevo|oficial|official|music|channel)\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const primaryArtist = cleanArtist.split(/[,;&]|\bfeat\.?\b|\bft\.?\b|\bpart\.?\b/i)[0].trim() || cleanArtist;
+
+  let cleanTitle = String(title || '')
+    .replace(/\s*\([^)]*\)\s*/g, ' ')
+    .replace(/\s*\[[^\]]*\]\s*/g, ' ')
+    .replace(/\b(feat\.?|ft\.?|part\.?)\s+[^-|/]+/gi, ' ')
+    .replace(/\s*[-|]\s*(ao vivo|clipe oficial|official video|official audio|lyric video|lyrics|letra|áudio oficial|audio oficial|remaster.*).*$/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Strip "Artist - Title" prefix if present (common on YouTube search results)
+  if (primaryArtist && cleanTitle.toLowerCase().startsWith(`${primaryArtist.toLowerCase()} - `)) {
+    cleanTitle = cleanTitle.slice(primaryArtist.length + 3).trim();
+  }
+  const effectiveTitle = cleanTitle || title;
+  const effectiveArtist = cleanArtist || artist;
+
+  const cacheKey = `${normalizeText(effectiveArtist)}::${normalizeText(effectiveTitle)}`;
   const cached = lyricsCache.get(cacheKey);
   if (cached && Date.now() < cached.expiresAt) {
     return cached.payload;
@@ -1833,9 +1961,9 @@ async function fetchSyncedLyrics(title, artist, album = '', durationSec = 0) {
   // 1. Exact match via LRCLIB /api/get
   try {
     const getUrl = new URL('https://lrclib.net/api/get');
-    getUrl.searchParams.set('track_name', title);
-    getUrl.searchParams.set('artist_name', artist);
-    if (album && album.toLowerCase() !== 'single') {
+    getUrl.searchParams.set('track_name', effectiveTitle);
+    getUrl.searchParams.set('artist_name', primaryArtist || effectiveArtist);
+    if (album && !['single', 'youtube', 'em alta'].includes(album.toLowerCase())) {
       getUrl.searchParams.set('album_name', album);
     }
     if (durationSec > 20) {
@@ -1853,20 +1981,35 @@ async function fetchSyncedLyrics(title, artist, album = '', durationSec = 0) {
   // so we never display lyrics from an unrelated song!
   if (!data || (!data.syncedLyrics && !data.plainLyrics)) {
     try {
-      const cleanTitle = title.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
-      const normReqTitle = normalizeText(cleanTitle);
-      const normReqArtist = normalizeText(artist);
+      const normReqTitle = normalizeText(effectiveTitle);
+      const normReqArtist = normalizeText(primaryArtist || effectiveArtist);
       const reqTitleTokens = normReqTitle.split(' ').filter((w) => w.length >= 2);
       const reqArtistTokens = normReqArtist.split(' ').filter((w) => w.length >= 3);
 
       const searchUrl = new URL('https://lrclib.net/api/search');
-      searchUrl.searchParams.set('track_name', cleanTitle);
-      if (artist.trim()) searchUrl.searchParams.set('artist_name', artist.trim());
+      searchUrl.searchParams.set('track_name', effectiveTitle);
+      if (primaryArtist) searchUrl.searchParams.set('artist_name', primaryArtist);
 
       let list = [];
       const resp = await fetch(searchUrl, {
         headers: { 'User-Agent': 'ZynkMusic/1.0' },
       });
+      if (resp.ok) {
+        const parsed = await resp.json();
+        if (Array.isArray(parsed)) list = parsed;
+      }
+      // Secondary broader query if track_name+artist_name returned nothing
+      if (list.length === 0) {
+        const qUrl = new URL('https://lrclib.net/api/search');
+        qUrl.searchParams.set('q', `${effectiveTitle} ${primaryArtist}`.trim());
+        const qResp = await fetch(qUrl, {
+          headers: { 'User-Agent': 'ZynkMusic/1.0' },
+        });
+        if (qResp.ok) {
+          const parsed = await qResp.json();
+          if (Array.isArray(parsed)) list = parsed;
+        }
+      }
       if (resp.ok) {
         const parsed = await resp.json();
         if (Array.isArray(parsed)) list = parsed;
@@ -2914,6 +3057,195 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // --- LIVE FRIEND ACTIVITY ("OUVINDO AGORA") ---
+    if (url.pathname === '/api/social/now-playing' && req.method === 'POST') {
+      await ensureFriendActivityLoaded();
+      const body = await readJsonBody(req);
+      const userId = String(body.userId || '').trim();
+      if (!userId) {
+        sendJson(res, 400, { error: 'userId obrigatório.' });
+        return;
+      }
+      const displayName = String(body.displayName || 'Ouvinte').trim() || 'Ouvinte';
+      const photoUrl = body.photoUrl ? String(body.photoUrl).trim() : null;
+      const isVisible = body.isVisible !== false;
+      const isPlaying = Boolean(body.isPlaying);
+      const track = isVisible && body.track && typeof body.track === 'object' ? body.track : null;
+      const updatedAt = new Date().toISOString();
+
+      const record = { userId, displayName, photoUrl, track, isPlaying, isVisible, updatedAt };
+      friendActivityMap.set(userId, record);
+
+      if (SUPABASE_URL && SUPABASE_ANON_KEY) {
+        fetch(`${SUPABASE_URL}/rest/v1/zynk_friend_activity`, {
+          method: 'POST',
+          headers: {
+            apikey: SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+            'Content-Type': 'application/json',
+            Prefer: 'resolution=merge-duplicates',
+          },
+          body: JSON.stringify({
+            user_id: userId,
+            display_name: displayName,
+            photo_url: photoUrl,
+            track_json: track,
+            is_playing: isPlaying,
+            is_visible: isVisible,
+            updated_at: updatedAt,
+          }),
+        }).catch(() => {});
+      }
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    if (url.pathname === '/api/social/friends-activity' && req.method === 'GET') {
+      await Promise.all([ensureSocialLoaded(), ensureFriendActivityLoaded()]);
+      const viewerId = (url.searchParams.get('viewerId') || '').trim();
+      const followingSet = viewerId ? (socialFollowing.get(viewerId) || new Set()) : new Set();
+      const cutoff = Date.now() - 1000 * 60 * 30; // last 30 minutes
+      const items = [];
+      for (const act of friendActivityMap.values()) {
+        if (!act.isVisible || !act.track) continue;
+        if (viewerId && act.userId === viewerId) continue;
+        if (viewerId && !followingSet.has(act.userId)) continue;
+        const ts = Date.parse(act.updatedAt || '');
+        if (!Number.isNaN(ts) && ts < cutoff) continue;
+        items.push(act);
+      }
+      items.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+      sendJson(res, 200, { activities: items.slice(0, 25) });
+      return;
+    }
+
+    // --- COLLABORATIVE PLAYLISTS (SHARED WITH FRIENDS VIA CODE) ---
+    if (url.pathname === '/api/collab-playlists' && req.method === 'GET') {
+      await ensureCollabPlaylistsLoaded();
+      const userId = (url.searchParams.get('userId') || '').trim();
+      let list = [...collabPlaylistsMap.values()];
+      if (userId) {
+        list = list.filter(
+          (pl) => pl.ownerId === userId || (Array.isArray(pl.memberIds) && pl.memberIds.includes(userId)),
+        );
+      }
+      list.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+      sendJson(res, 200, { playlists: list });
+      return;
+    }
+
+    if (url.pathname === '/api/collab-playlists/create' && req.method === 'POST') {
+      await ensureCollabPlaylistsLoaded();
+      const body = await readJsonBody(req);
+      const ownerId = String(body.ownerId || '').trim();
+      const ownerName = String(body.ownerName || 'Criador').trim() || 'Criador';
+      const name = String(body.name || '').trim();
+      const description = String(body.description || '').trim();
+      const tracks = Array.isArray(body.tracks) ? body.tracks.slice(0, 300) : [];
+      if (!ownerId || !name) {
+        sendJson(res, 400, { error: 'Informe o nome da playlist colaborativa.' });
+        return;
+      }
+      let code = generateCollabCode();
+      while (collabPlaylistsMap.has(code)) code = generateCollabCode();
+      const pl = {
+        code,
+        name,
+        description,
+        ownerId,
+        ownerName,
+        coverImageUrl: body.coverImageUrl ? String(body.coverImageUrl) : null,
+        memberIds: [ownerId],
+        tracks,
+        updatedAt: new Date().toISOString(),
+      };
+      collabPlaylistsMap.set(code, pl);
+      await saveCollabPlaylistSupabase(pl);
+      sendJson(res, 200, { ok: true, playlist: pl });
+      return;
+    }
+
+    if (url.pathname.startsWith('/api/collab-playlists/')) {
+      await ensureCollabPlaylistsLoaded();
+      const parts = url.pathname.replace('/api/collab-playlists/', '').split('/').filter(Boolean);
+      const code = decodeURIComponent(parts[0] || '').toUpperCase().trim();
+      const action = parts[1] || '';
+      const pl = collabPlaylistsMap.get(code);
+      if (!pl) {
+        sendJson(res, 404, { error: `Playlist colaborativa "${code}" não encontrada.` });
+        return;
+      }
+
+      if (!action && req.method === 'GET') {
+        sendJson(res, 200, { playlist: pl });
+        return;
+      }
+
+      if (action === 'join' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const userId = String(body.userId || '').trim();
+        if (!userId) {
+          sendJson(res, 400, { error: 'Faça login para entrar em playlists colaborativas.' });
+          return;
+        }
+        if (!pl.memberIds.includes(userId)) {
+          pl.memberIds.push(userId);
+          pl.updatedAt = new Date().toISOString();
+          await saveCollabPlaylistSupabase(pl);
+        }
+        sendJson(res, 200, { ok: true, playlist: pl });
+        return;
+      }
+
+      if (action === 'tracks' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const userId = String(body.userId || '').trim();
+        const op = String(body.action || 'add').toLowerCase();
+        if (userId && !pl.memberIds.includes(userId)) {
+          pl.memberIds.push(userId);
+        }
+        if (op === 'remove') {
+          const trackId = String(body.trackId || '').trim();
+          pl.tracks = pl.tracks.filter((t) => String(t.id) !== trackId);
+        } else if (body.track && typeof body.track === 'object' && body.track.id) {
+          if (!pl.tracks.some((t) => String(t.id) === String(body.track.id))) {
+            pl.tracks.push(body.track);
+          }
+        }
+        pl.updatedAt = new Date().toISOString();
+        await saveCollabPlaylistSupabase(pl);
+        sendJson(res, 200, { ok: true, playlist: pl });
+        return;
+      }
+
+      if (!action && req.method === 'DELETE') {
+        const userId = (url.searchParams.get('userId') || '').trim();
+        if (userId && pl.ownerId !== userId) {
+          pl.memberIds = pl.memberIds.filter((id) => id !== userId);
+          pl.updatedAt = new Date().toISOString();
+          await saveCollabPlaylistSupabase(pl);
+          sendJson(res, 200, { ok: true, left: true });
+          return;
+        }
+        collabPlaylistsMap.delete(code);
+        if (SUPABASE_URL && SUPABASE_ANON_KEY) {
+          try {
+            const delUrl = new URL(`${SUPABASE_URL}/rest/v1/zynk_collab_playlists`);
+            delUrl.searchParams.set('code', `eq.${code}`);
+            await fetch(delUrl, {
+              method: 'DELETE',
+              headers: {
+                apikey: SUPABASE_ANON_KEY,
+                Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+              },
+            });
+          } catch (_) {}
+        }
+        sendJson(res, 200, { ok: true, deleted: true });
+        return;
+      }
+    }
+
     // --- USER FEEDBACK TO APP CREATOR (SAVED IN SUPABASE) ---
     if (url.pathname === '/api/feedback' && req.method === 'POST') {
       const body = await readJsonBody(req);
@@ -3387,6 +3719,30 @@ const server = http.createServer(async (req, res) => {
           return;
         }
         sendJson(res, 200, serialized);
+        return;
+      }
+
+      if (action === 'transfer-host' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const requesterId = String(body.memberId || '').trim();
+        const newHostId = String(body.newHostId || '').trim();
+        if (!requesterId || requesterId !== room.hostId) {
+          sendJson(res, 403, { error: 'Apenas o anfitrião atual pode passar o controle.' });
+          return;
+        }
+        const target = room.memberMap.get(newHostId);
+        if (!target) {
+          sendJson(res, 404, { error: 'Participante não encontrado na sala.' });
+          return;
+        }
+        room.hostId = target.id;
+        room.hostName = target.name;
+        for (const m of room.memberMap.values()) {
+          m.isHost = m.id === target.id;
+        }
+        room.version += 1;
+        room.updatedAt = Date.now();
+        sendJson(res, 200, serializeJamRoom(room));
         return;
       }
 

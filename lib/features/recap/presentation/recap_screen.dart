@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/zynk_theme.dart';
-import '../../../core/database/zynk_database.dart';
 import '../../../core/models/music_source.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/source_badge.dart';
@@ -137,36 +136,6 @@ class RecapScreen extends ConsumerWidget {
                           style: TextStyle(fontWeight: FontWeight.w800),
                         ),
                       ),
-                      if (summary.totalPlays > 0)
-                        IconButton(
-                          tooltip: 'Zerar meu Recap',
-                          onPressed: () async {
-                            final confirm = await showDialog<bool>(
-                              context: context,
-                              builder: (ctx) => AlertDialog(
-                                title: const Text('Zerar Recap?'),
-                                content: const Text(
-                                  'Isso limpa seu histórico de estatísticas neste aparelho para começar do zero.',
-                                ),
-                                actions: [
-                                  TextButton(
-                                    onPressed: () => Navigator.pop(ctx, false),
-                                    child: const Text('Cancelar'),
-                                  ),
-                                  FilledButton(
-                                    onPressed: () => Navigator.pop(ctx, true),
-                                    child: const Text('Zerar'),
-                                  ),
-                                ],
-                              ),
-                            );
-                            if (confirm == true) {
-                              await ZynkDatabase.instance.clearPlayEvents();
-                              ref.invalidate(recapControllerProvider);
-                            }
-                          },
-                          icon: const Icon(Icons.restart_alt_rounded),
-                        ),
                     ],
                   ),
                 ],

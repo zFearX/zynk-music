@@ -106,3 +106,45 @@ create policy "Allow Zynk creator tracks"
   for all
   using (true)
   with check (true);
+
+-- 6. Atividade ao vivo dos amigos ("Ouvindo agora")
+create table if not exists public.zynk_friend_activity (
+  user_id text primary key,
+  display_name text not null default 'Ouvinte',
+  photo_url text,
+  track_json jsonb,
+  is_playing boolean not null default true,
+  is_visible boolean not null default true,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.zynk_friend_activity enable row level security;
+
+drop policy if exists "Allow Zynk friend activity" on public.zynk_friend_activity;
+create policy "Allow Zynk friend activity"
+  on public.zynk_friend_activity
+  for all
+  using (true)
+  with check (true);
+
+-- 7. Playlists Colaborativas entre amigos
+create table if not exists public.zynk_collab_playlists (
+  code text primary key,
+  name text not null,
+  description text not null default '',
+  owner_id text not null,
+  owner_name text not null default 'Criador',
+  cover_image_url text,
+  member_ids jsonb not null default '[]'::jsonb,
+  tracks_json jsonb not null default '[]'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.zynk_collab_playlists enable row level security;
+
+drop policy if exists "Allow Zynk collab playlists" on public.zynk_collab_playlists;
+create policy "Allow Zynk collab playlists"
+  on public.zynk_collab_playlists
+  for all
+  using (true)
+  with check (true);

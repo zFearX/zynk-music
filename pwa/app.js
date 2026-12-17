@@ -25,6 +25,7 @@
     history: 'zynk_pwa_search_history_v1',
     followedArtists: 'zynk_pwa_followed_artists_v1',
     playEvents: 'zynk_pwa_play_events_v1',
+    shareActivity: 'zynk_pwa_share_activity_v1',
     theme: 'zynk_pwa_theme_v1',
     iosBannerDismissed: 'zynk_pwa_ios_banner_dismissed',
   };
@@ -62,6 +63,10 @@
     playGen: 0,
     lyrics: null,
     openPlaylistId: null,
+    openCollabCode: null,
+    collabPlaylists: [],
+    shareActivity: localStorage.getItem(STORAGE_KEYS.shareActivity) !== '0',
+    friendsActivity: [],
     libTab: 'playlists',
     reorderingPlaylists: false,
     reorderingPlaylistTracks: false,
@@ -466,6 +471,7 @@
     renderPlayerUi();
     renderQueue();
     fetchLyricsFor(track);
+    reportNowPlayingActivity(track, true);
     if (state.jam && state.jam.isHost) pushJamState();
 
     // 1. Direct MP3/M4A/WAV (Creator Studio tracks — native iOS background audio!)
@@ -828,7 +834,7 @@
     const lines = state.lyrics.synced;
     let active = -1;
     for (let i = 0; i < lines.length; i++) {
-      if (lines[i].timeMs <= posMs + 250) active = i;
+      if (lines[i].timeMs <= posMs) active = i;
       else break;
     }
     if (active === lastActiveLyricIdx) return;
@@ -1493,6 +1499,14 @@
   }
 
   function renderLibrary() {
+    if (state.openCollabCode) {
+      const cpl = state.collabPlaylists.find((p) => p.code === state.openCollabCode);
+      if (cpl) {
+        renderCollabPlaylistDetail(cpl);
+        return;
+      }
+      state.openCollabCode = null;
+    }
     if (state.openPlaylistId) {
       const pl = state.playlists.find((p) => p.id === state.openPlaylistId);
       if (pl) {
@@ -1505,8 +1519,10 @@
     document.getElementById('playlist-detail-view').hidden = true;
 
     document.getElementById('lib-playlists-panel').hidden = state.libTab !== 'playlists';
+    document.getElementById('lib-collab-panel').hidden = state.libTab !== 'collab';
     document.getElementById('lib-liked-panel').hidden = state.libTab !== 'liked';
     document.getElementById('lib-all-panel').hidden = state.libTab !== 'all';
+    if (state.libTab === 'collab') renderCollabList();
 
     const grid = document.getElementById('lib-playlists-grid');
     const reorderBtn = document.getElementById('reorder-playlists-btn');
@@ -1864,13 +1880,20 @@
     state.pendingPlaylistTrack = track;
     const modal = document.getElementById('add-pl-modal');
     const listEl = document.getElementById('add-pl-list');
-    if (state.playlists.length === 0) {
+    if (state.playlists.length === 0 && state.collabPlaylists.length === 0) {
       listEl.innerHTML = '<div class="empty-card">Você ainda não tem playlists. Crie uma na aba Biblioteca.</div>';
     } else {
-      listEl.innerHTML = state.playlists.map((pl) => `
+      const personalHtml = state.playlists.map((pl) => `
         <button type="button" class="pill-btn secondary full" data-add-pl-id="${esc(pl.id)}">
           ${ICONS.plus}<span>${esc(pl.name)} (${(pl.trackIds || []).length})</span>
         </button>`).join('');
+      const collabHtml = state.collabPlaylists.length > 0
+        ? `<p class="eyebrow" style="margin-top:8px">COLABORATIVAS</p>` + state.collabPlaylists.map((cpl) => `
+            <button type="button" class="pill-btn secondary full" data-add-collab-code="${esc(cpl.code)}">
+              ${ICONS.plus}<span>${esc(cpl.name)} (${esc(cpl.code)})</span>
+            </button>`).join('')
+        : '';
+      listEl.innerHTML = personalHtml + collabHtml;
       listEl.querySelectorAll('[data-add-pl-id]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const pl = state.playlists.find((p) => p.id === btn.dataset.addPlId);
@@ -1890,6 +1913,15 @@
           modal.hidden = true;
         });
       });
+      listEl.querySelectorAll('[data-add-collab-code]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const code = btn.dataset.addCollabCode;
+          if (state.pendingPlaylistTrack) {
+            await addTrackToCollab(code, state.pendingPlaylistTrack);
+          }
+          modal.hidden = true;
+        });
+      });
     }
     modal.hidden = false;
   }
@@ -1903,6 +1935,243 @@
     renderLibrary();
     scheduleCloudUpload();
     toast('Música removida da playlist.');
+  }
+
+  // --- v1.4.0: FRIENDS LISTENING NOW + COLLAB PLAYLISTS + SHARE LINK ---
+  async function reportNowPlayingActivity(track, isPlaying) {
+    if (!state.user) return;
+    try {
+      await fetch('/api/social/now-playing', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: state.user.id,
+          displayName: state.user.displayName,
+          photoUrl: state.user.photoUrl,
+          isVisible: state.shareActivity,
+          isPlaying: Boolean(isPlaying),
+          track: (state.shareActivity && track) ? track : null,
+        }),
+      });
+    } catch {}
+  }
+
+  async function refreshFriendsActivity() {
+    const box = document.getElementById('friends-activity-list');
+    if (!state.user) {
+      box.innerHTML = '<p class="muted sm">Entre com Google para ver o que seus amigos estão ouvindo.</p>';
+      return;
+    }
+    try {
+      const resp = await fetch(`/api/social/friends-activity?viewerId=${encodeURIComponent(state.user.id)}`);
+      if (!resp.ok) return;
+      const data = await resp.json();
+      state.friendsActivity = data.activities || [];
+      if (state.friendsActivity.length === 0) {
+        box.innerHTML = '<p class="muted sm">Nenhum amigo que você segue está ouvindo música agora.</p>';
+        return;
+      }
+      box.innerHTML = state.friendsActivity.map((act, idx) => `
+        <div class="social-row">
+          <div style="min-width:0;flex:1">
+            <strong>${esc(act.displayName)}</strong>
+            <p class="muted xs" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(act.track?.title || '')} — ${esc(act.track?.artist || '')}</p>
+          </div>
+          <button type="button" class="pill-btn primary sm" data-play-friend-idx="${idx}">Ouvir</button>
+        </div>`).join('');
+      box.querySelectorAll('[data-play-friend-idx]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const act = state.friendsActivity[Number(btn.dataset.playFriendIdx)];
+          if (act && act.track) playTrack(act.track);
+        });
+      });
+    } catch {}
+  }
+
+  async function loadCollabPlaylists() {
+    if (!state.user) {
+      state.collabPlaylists = [];
+      return;
+    }
+    try {
+      const resp = await fetch(`/api/collab-playlists?userId=${encodeURIComponent(state.user.id)}`);
+      if (!resp.ok) return;
+      const data = await resp.json();
+      state.collabPlaylists = data.playlists || [];
+      if (state.libTab === 'collab' || state.openCollabCode) renderLibrary();
+    } catch {}
+  }
+
+  function renderCollabList() {
+    const box = document.getElementById('lib-collab-list');
+    if (!state.user) {
+      box.innerHTML = '<div class="empty-card">Entre com sua conta Google para criar ou participar de playlists colaborativas.</div>';
+      return;
+    }
+    if (state.collabPlaylists.length === 0) {
+      box.innerHTML = '<div class="empty-card">Nenhuma playlist colaborativa ainda. Crie uma acima ou entre com um código COLLAB.</div>';
+      return;
+    }
+    box.innerHTML = state.collabPlaylists.map((cpl) => `
+      <div class="pl-order-row" data-open-collab="${esc(cpl.code)}" style="cursor:pointer">
+        <div style="min-width:0;flex:1">
+          <strong>${esc(cpl.name)}</strong>
+          <p class="muted xs">${esc(cpl.code)} &middot; ${(cpl.tracks || []).length} músicas &middot; ${(cpl.memberIds || []).length} participante(s)</p>
+        </div>
+        <button type="button" class="pill-btn secondary sm" data-copy-collab="${esc(cpl.code)}">Copiar</button>
+      </div>`).join('');
+    box.querySelectorAll('[data-open-collab]').forEach((row) => {
+      row.addEventListener('click', (e) => {
+        const cp = e.target.closest('[data-copy-collab]');
+        if (cp) {
+          e.stopPropagation();
+          navigator.clipboard?.writeText(cp.dataset.copyCollab).catch(() => {});
+          toast(`Código ${cp.dataset.copyCollab} copiado.`);
+          return;
+        }
+        state.openCollabCode = row.dataset.openCollab;
+        renderLibrary();
+      });
+    });
+  }
+
+  function renderCollabPlaylistDetail(cpl) {
+    document.getElementById('library-overview').hidden = true;
+    document.getElementById('playlist-detail-view').hidden = false;
+    const list = cpl.tracks || [];
+    const hero = document.getElementById('playlist-detail-hero');
+    hero.innerHTML = `
+      <div>
+        <p class="eyebrow">COLABORATIVA &middot; ${esc(cpl.code)}</p>
+        <h1>${esc(cpl.name)}</h1>
+        <p class="muted sm">Por ${esc(cpl.ownerName)} &middot; ${(cpl.memberIds || []).length} participante(s) &middot; ${list.length} músicas</p>
+      </div>
+      <div class="row-gap">
+        <button type="button" class="pill-btn primary sm" id="cpl-play-btn">${ICONS.play}<span>Tocar</span></button>
+        <button type="button" class="pill-btn secondary sm" id="cpl-copy-btn">Copiar ${esc(cpl.code)}</button>
+        <button type="button" class="pill-btn danger sm" id="cpl-leave-btn">Sair / Excluir</button>
+      </div>`;
+    document.getElementById('cpl-play-btn').addEventListener('click', () => {
+      if (list.length > 0) playTrack(list[0], list);
+    });
+    document.getElementById('cpl-copy-btn').addEventListener('click', () => {
+      navigator.clipboard?.writeText(cpl.code).catch(() => {});
+      toast(`Código ${cpl.code} copiado.`);
+    });
+    document.getElementById('cpl-leave-btn').addEventListener('click', async () => {
+      if (!state.user) return;
+      await fetch(`/api/collab-playlists/${encodeURIComponent(cpl.code)}?userId=${encodeURIComponent(state.user.id)}`, { method: 'DELETE' }).catch(() => {});
+      state.openCollabCode = null;
+      await loadCollabPlaylists();
+      renderLibrary();
+      toast('Você saiu da playlist colaborativa.');
+    });
+
+    const tracksEl = document.getElementById('playlist-detail-tracks');
+    if (list.length === 0) {
+      tracksEl.innerHTML = '<div class="empty-card">Ainda sem músicas. Use o botão + em qualquer música para adicionar aqui.</div>';
+      return;
+    }
+    tracksEl.innerHTML = list.map((t) => `
+      <div class="track-row" data-cpl-tid="${esc(t.id)}">
+        <img class="track-art" src="${esc(artworkFor(t))}" alt="" loading="lazy" />
+        <div class="track-meta">
+          <span class="track-title">${esc(t.title)}</span>
+          <span class="track-artist">${esc(t.artist)}</span>
+        </div>
+        <button type="button" class="icon-btn sm" data-cpl-rm="${esc(t.id)}" aria-label="Remover">${ICONS.minus}</button>
+      </div>`).join('');
+    tracksEl.querySelectorAll('[data-cpl-tid]').forEach((row, idx) => {
+      row.addEventListener('click', async (e) => {
+        const rm = e.target.closest('[data-cpl-rm]');
+        if (rm && state.user) {
+          e.stopPropagation();
+          const resp = await fetch(`/api/collab-playlists/${encodeURIComponent(cpl.code)}/tracks`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ userId: state.user.id, action: 'remove', trackId: rm.dataset.cplRm }),
+          });
+          if (resp.ok) {
+            await loadCollabPlaylists();
+            toast('Música removida da colaborativa.');
+          }
+          return;
+        }
+        playTrack(list[idx], list);
+      });
+    });
+  }
+
+  async function addTrackToCollab(code, track) {
+    if (!state.user) return toast('Entre com Google primeiro.');
+    try {
+      const resp = await fetch(`/api/collab-playlists/${encodeURIComponent(code)}/tracks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: state.user.id, action: 'add', track }),
+      });
+      if (resp.ok) {
+        await loadCollabPlaylists();
+        toast('Música adicionada na playlist colaborativa.');
+      }
+    } catch {}
+  }
+
+  async function shareCurrentTrack() {
+    const t = state.currentTrack;
+    if (!t) return;
+    const url = new URL(`${window.location.origin}/app`);
+    url.searchParams.set('playTitle', t.title || '');
+    url.searchParams.set('playArtist', t.artist || '');
+    if (t.artworkUrl) url.searchParams.set('playArt', t.artworkUrl);
+    if (t.sourceUri) url.searchParams.set('playUri', t.sourceUri);
+    url.searchParams.set('playId', t.id || '');
+    const shareUrl = url.toString();
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: `${t.title} — ${t.artist}`, text: `Ouça ${t.title} no Zynk Music`, url: shareUrl });
+        return;
+      } catch {}
+    }
+    navigator.clipboard?.writeText(shareUrl).catch(() => {});
+    toast('Link da música copiado para compartilhar.');
+  }
+
+  function handleSharedTrackFromUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const title = params.get('playTitle');
+    if (!title) return;
+    const track = {
+      id: params.get('playId') || `shared_${Date.now()}`,
+      title,
+      artist: params.get('playArtist') || 'Artista',
+      album: 'Compartilhada',
+      durationMs: 180000,
+      source: 'catalog',
+      sourceUri: params.get('playUri') || '',
+      artworkUrl: params.get('playArt') || null,
+    };
+    window.history.replaceState({}, '', '/app');
+    if (!state.user && !state.guestMode) {
+      state.guestMode = true;
+      updateAuthGate();
+    }
+    const card = document.getElementById('shared-track-card');
+    card.hidden = false;
+    card.innerHTML = `
+      <div class="spotlight-card" id="shared-play-trigger">
+        <img class="spotlight-art" src="${esc(artworkFor(track))}" alt="" />
+        <div class="spotlight-body">
+          <span class="spotlight-badge">Música compartilhada</span>
+          <h3>${esc(track.title)}</h3>
+          <p>${esc(track.artist)}</p>
+          <button type="button" class="pill-btn primary sm">${ICONS.play}<span>Ouvir agora</span></button>
+        </div>
+      </div>`;
+    document.getElementById('shared-play-trigger').addEventListener('click', () => {
+      playTrack(track);
+      card.hidden = true;
+    });
   }
 
   function renderQueue() {
@@ -1995,17 +2264,35 @@
 
   async function pollJamRoom() {
     if (!state.jam) return;
-    const { code, user, isHost } = state.jam;
+    const { code, user } = state.jam;
     try {
       const q = new URLSearchParams({ memberId: user.id, userName: user.displayName });
       const resp = await fetch(`/api/jam/${encodeURIComponent(code)}?${q}`);
       if (!resp.ok) return;
       const room = await resp.json();
       state.jam.room = room;
+      state.jam.isHost = room.hostId === user.id;
       renderJamUi();
-      if (!isHost && room.currentTrack) {
+      if (!state.jam.isHost && room.currentTrack) {
         await syncFromJamRoom(room, false);
       }
+    } catch {}
+  }
+
+  async function transferJamHost(targetMemberId, targetName) {
+    if (!state.jam || !state.jam.isHost) return;
+    try {
+      const resp = await fetch(`/api/jam/${encodeURIComponent(state.jam.code)}/transfer-host`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ memberId: state.jam.user.id, newHostId: targetMemberId }),
+      });
+      if (!resp.ok) return;
+      const room = await resp.json();
+      state.jam.room = room;
+      state.jam.isHost = room.hostId === state.jam.user.id;
+      renderJamUi();
+      toast(`${targetName} agora é o Host da sala.`);
     } catch {}
   }
 
@@ -2056,12 +2343,19 @@
       : (room.members || []).map((m) => (typeof m === 'string'
         ? { name: m, photoUrl: null, isHost: m === room.hostName }
         : m));
-    document.getElementById('jam-members-list').innerHTML = rawProfiles.map((m) => `
-      <span class="jam-member-pill">
+    const membersEl = document.getElementById('jam-members-list');
+    membersEl.innerHTML = rawProfiles.map((m) => {
+      const canPass = state.jam.isHost && !m.isHost && m.id;
+      return `
+      <span class="jam-member-pill" ${canPass ? `data-pass-host="${esc(m.id)}" data-pass-name="${esc(m.name || 'Ouvinte')}" style="cursor:pointer;border:1px solid var(--accent)" title="Passar controle de Host"` : ''}>
         ${m.photoUrl ? `<img src="${esc(m.photoUrl)}" alt="" />` : ''}
         <span>${esc(m.name || 'Ouvinte')}</span>
-        ${m.isHost ? '<span class="host-tag">Host</span>' : ''}
-      </span>`).join('');
+        ${m.isHost ? '<span class="host-tag">Host</span>' : (canPass ? '<span class="host-tag">Passar Host</span>' : '')}
+      </span>`;
+    }).join('');
+    membersEl.querySelectorAll('[data-pass-host]').forEach((el) => {
+      el.addEventListener('click', () => transferJamHost(el.dataset.passHost, el.dataset.passName));
+    });
     const nowBox = document.getElementById('jam-now-playing');
     if (room.currentTrack) {
       nowBox.innerHTML = `
@@ -2326,8 +2620,53 @@
   });
   document.getElementById('playlist-back-btn').addEventListener('click', () => {
     state.openPlaylistId = null;
+    state.openCollabCode = null;
     renderLibrary();
   });
+  document.getElementById('collab-create-btn').addEventListener('click', async () => {
+    if (!state.user) return toast('Entre com Google para criar playlists colaborativas.');
+    const name = window.prompt('Nome da playlist colaborativa:');
+    if (!name || !name.trim()) return;
+    const resp = await fetch('/api/collab-playlists/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ownerId: state.user.id, ownerName: state.user.displayName, name: name.trim() }),
+    });
+    if (resp.ok) {
+      const d = await resp.json();
+      await loadCollabPlaylists();
+      state.openCollabCode = d.playlist.code;
+      renderLibrary();
+      navigator.clipboard?.writeText(d.playlist.code).catch(() => {});
+      toast(`Colaborativa criada! Código ${d.playlist.code} copiado.`);
+    }
+  });
+  document.getElementById('collab-join-btn').addEventListener('click', async () => {
+    if (!state.user) return toast('Entre com Google para entrar em colaborativas.');
+    const raw = window.prompt('Digite o código de convite (ex: COLLAB-4821):');
+    if (!raw || !raw.trim()) return;
+    const code = raw.trim().toUpperCase().startsWith('COLLAB-') ? raw.trim().toUpperCase() : `COLLAB-${raw.trim().toUpperCase()}`;
+    const resp = await fetch(`/api/collab-playlists/${encodeURIComponent(code)}/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId: state.user.id, userName: state.user.displayName }),
+    });
+    const d = await resp.json();
+    if (!resp.ok) return toast(d.error || 'Playlist colaborativa não encontrada.');
+    await loadCollabPlaylists();
+    state.openCollabCode = d.playlist.code;
+    renderLibrary();
+    toast(`Você entrou em "${d.playlist.name}".`);
+  });
+  document.getElementById('now-share-btn').addEventListener('click', shareCurrentTrack);
+  const shareToggle = document.getElementById('share-activity-toggle');
+  shareToggle.checked = state.shareActivity;
+  shareToggle.addEventListener('change', () => {
+    state.shareActivity = shareToggle.checked;
+    localStorage.setItem(STORAGE_KEYS.shareActivity, state.shareActivity ? '1' : '0');
+    reportNowPlayingActivity(state.currentTrack, state.isPlaying);
+  });
+  document.getElementById('refresh-friends-activity-btn').addEventListener('click', refreshFriendsActivity);
   document.querySelectorAll('[data-lib-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.libTab = btn.dataset.libTab;
@@ -2439,7 +2778,6 @@
 
   // Profile & Social & Feedback
   document.getElementById('google-login-btn').addEventListener('click', startGoogleLogin);
-  document.getElementById('sync-now-btn').addEventListener('click', () => restoreCloudBackup(false));
   document.getElementById('logout-btn').addEventListener('click', () => {
     clearTimeout(state.syncDebounce);
     state.user = null;
@@ -2526,10 +2864,13 @@
   renderLibrary();
   loadTrendingAndArtists();
   loadCreatorTracks();
+  handleSharedTrackFromUrl();
   handleAuthCallbackFromUrl().then(() => {
     if (state.user) {
       restoreCloudBackup(true);
       refreshSocialProfile();
+      refreshFriendsActivity();
+      loadCollabPlaylists();
     }
   });
 })();

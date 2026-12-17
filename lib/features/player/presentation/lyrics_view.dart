@@ -10,15 +10,23 @@ import '../../../core/widgets/stage_mic_icon.dart';
 import '../../../services/sources/zynk_backend_service.dart';
 import '../controller/player_controller.dart';
 
-final trackLyricsProvider = FutureProvider.family<LyricsResult, Track>(
-  (ref, track) async {
+typedef LyricsQuery = ({
+  String id,
+  String title,
+  String artist,
+  String album,
+  int durationSec,
+});
+
+final trackLyricsProvider = FutureProvider.family<LyricsResult, LyricsQuery>(
+  (ref, q) async {
     final baseUrl = ref.watch(backendUrlProvider);
     return ref.read(zynkBackendServiceProvider).fetchLyrics(
           baseUrl: baseUrl,
-          title: track.title,
-          artist: track.artist,
-          album: track.album,
-          durationSec: track.duration.inSeconds,
+          title: q.title,
+          artist: q.artist,
+          album: q.album,
+          durationSec: q.durationSec,
         );
   },
 );
@@ -118,11 +126,12 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView> {
   DateTime _lastTick = DateTime.now();
   DateTime? _userScrollPauseUntil;
 
-  // Drift-corrected monotonic clock so the spotlight glides at 50fps
-  // without ever jumping back/forth when YouTube polls position every ~600ms.
+  // Drift-corrected clock so the spotlight glides smoothly at 50fps without
+  // ever racing ahead during buffering or jumping on ~600ms YouTube polls.
   double _smoothPosMs = 0;
   int _lastReportedMs = 0;
   bool _isPlaying = false;
+  int _syncOffsetMs = 0;
 
   @override
   void initState() {
@@ -143,26 +152,30 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView> {
       final latestMs = player.position.inMilliseconds;
       _isPlaying = player.isPlaying;
 
-      // Advance smoothly at 1x speed while playing
-      double nextPos = _smoothPosMs + (_isPlaying ? dtMs : 0);
+      // Advance smoothly at 1x speed while playing, but NEVER extrapolate more
+      // than 650ms ahead of the last confirmed player timestamp (prevents
+      // lyrics from racing ahead during buffering!).
+      final maxExtrapolated = (_lastReportedMs + 650).toDouble();
+      double nextPos = _isPlaying
+          ? (_smoothPosMs + dtMs).clamp(0.0, maxExtrapolated)
+          : _smoothPosMs;
 
-      // Reconcile gently with the player's latest reported position
+      // Reconcile tightly with the player's latest reported position
       if (latestMs != _lastReportedMs) {
         _lastReportedMs = latestMs;
         final drift = latestMs - nextPos;
-        if (drift.abs() >= 1400) {
-          // Real seek or track jump -> snap immediately
+        if (drift.abs() >= 900) {
+          // Real seek, track jump, or noticeable drift -> snap immediately
           nextPos = latestMs.toDouble();
-        } else if (drift > 80) {
-          // Gently catch up forward without jarring jump
-          nextPos += drift * 0.28;
-        } else if (drift < -350) {
-          // Slightly ahead of audio -> hold steady so audio catches up smoothly
-          nextPos = _smoothPosMs;
+        } else if (drift > 60) {
+          nextPos += drift * 0.35;
+        } else if (drift < -180) {
+          // Ahead of real audio -> gently pull back into sync
+          nextPos += drift * 0.45;
         }
       } else if (!_isPlaying) {
         final drift = latestMs - nextPos;
-        if (drift.abs() > 80) nextPos = latestMs.toDouble();
+        if (drift.abs() > 60) nextPos = latestMs.toDouble();
       }
 
       if ((nextPos - _smoothPosMs).abs() >= 4) {
@@ -179,6 +192,7 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView> {
       _lineKeys.clear();
       _lastReportedMs = 0;
       _smoothPosMs = 0;
+      _syncOffsetMs = 0;
       _userScrollPauseUntil = null;
       _lastTick = DateTime.now();
     }
@@ -212,7 +226,14 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView> {
 
   @override
   Widget build(BuildContext context) {
-    final lyricsAsync = ref.watch(trackLyricsProvider(widget.track));
+    final query = (
+      id: widget.track.id,
+      title: widget.track.title,
+      artist: widget.track.artist,
+      album: widget.track.album,
+      durationSec: widget.track.duration.inSeconds,
+    );
+    final lyricsAsync = ref.watch(trackLyricsProvider(query));
     final themeState = ref.watch(zynkThemeProvider);
 
     return lyricsAsync.when(
@@ -264,10 +285,10 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView> {
         }
 
         if (lyrics.synced.isNotEmpty) {
-          final currentMs = _smoothPosMs.round();
+          final currentMs = (_smoothPosMs + _syncOffsetMs).round();
           var activeIndex = -1;
           for (var i = 0; i < lyrics.synced.length; i++) {
-            if (lyrics.synced[i].timeMs <= currentMs + 120) {
+            if (lyrics.synced[i].timeMs <= currentMs) {
               activeIndex = i;
             } else {
               break;
@@ -281,7 +302,61 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView> {
             });
           }
 
-          return NotificationListener<UserScrollNotification>(
+          return Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 6, 14, 4),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Text(
+                      'Sincronia:',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: themeState.preset.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: 'Atrasar letra (-0.5s)',
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                      padding: EdgeInsets.zero,
+                      icon: const Icon(Icons.remove_rounded, size: 15),
+                      onPressed: () => setState(() => _syncOffsetMs -= 500),
+                    ),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: _syncOffsetMs == 0
+                          ? null
+                          : () => setState(() => _syncOffsetMs = 0),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                        child: Text(
+                          '${_syncOffsetMs >= 0 ? '+' : ''}${(_syncOffsetMs / 1000).toStringAsFixed(1)}s',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: _syncOffsetMs == 0
+                                ? themeState.preset.textSecondary
+                                : themeState.accent,
+                          ),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Adiantar letra (+0.5s)',
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                      padding: EdgeInsets.zero,
+                      icon: const Icon(Icons.add_rounded, size: 15),
+                      onPressed: () => setState(() => _syncOffsetMs += 500),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: NotificationListener<UserScrollNotification>(
             onNotification: (notification) {
               if (notification.direction != ScrollDirection.idle) {
                 _userScrollPauseUntil =
@@ -291,7 +366,7 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView> {
             },
             child: SingleChildScrollView(
               controller: _scrollCtrl,
-              padding: const EdgeInsets.fromLTRB(18, 22, 18, 120),
+              padding: const EdgeInsets.fromLTRB(18, 12, 18, 120),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: List.generate(lyrics.synced.length, (i) {
@@ -307,7 +382,8 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView> {
                         : startMs + 4000;
                     final spanMs = (nextStartMs - startMs).clamp(900, 9000);
                     lineProgress =
-                        ((_smoothPosMs - startMs) / spanMs).clamp(0.0, 1.0);
+                        (((_smoothPosMs + _syncOffsetMs) - startMs) / spanMs)
+                            .clamp(0.0, 1.0);
                   }
 
                   return KeyedSubtree(
@@ -368,6 +444,9 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView> {
                 }),
               ),
             ),
+          ),
+              ),
+            ],
           );
         }
 

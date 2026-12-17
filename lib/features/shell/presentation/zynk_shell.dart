@@ -27,6 +27,7 @@ import '../../player/presentation/lyrics_view.dart';
 import '../../player/presentation/player_bar.dart';
 import '../../player/presentation/queue_panel.dart';
 import '../../player/presentation/youtube_embed_dock.dart';
+import '../../profile/controller/friend_activity_controller.dart';
 import '../../profile/controller/social_profile_controller.dart';
 import '../../recap/controller/recap_controller.dart';
 import '../../search/presentation/top_search_bar.dart';
@@ -141,6 +142,16 @@ class _ZynkShellState extends ConsumerState<ZynkShell>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(
+      playerControllerProvider.select((s) => (s.currentTrack, s.isPlaying)),
+      (prev, next) {
+        if (prev?.$1?.id != next.$1?.id || prev?.$2 != next.$2) {
+          ref
+              .read(friendActivityProvider.notifier)
+              .reportNowPlaying(next.$1, next.$2);
+        }
+      },
+    );
     final width = MediaQuery.sizeOf(context).width;
     final isDesktop = width >= 900;
     final themeState = ref.watch(zynkThemeProvider);
