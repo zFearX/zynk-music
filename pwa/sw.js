@@ -1,10 +1,10 @@
-const CACHE_NAME = 'zynk-pwa-v12';
+const CACHE_NAME = 'zynk-pwa-v14';
 const SHELL_ASSETS = [
   '/app',
   '/app/styles.css',
   '/app/app.js',
   '/app/manifest.webmanifest',
-  '/assets/zynk_icon.png',
+  '/assets/zynk_icon.png?v=15',
 ];
 
 self.addEventListener('install', (event) => {

@@ -10,8 +10,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Zynk Music" />
   <link rel="manifest" href="/app/manifest.webmanifest" />
-  <link rel="icon" type="image/png" href="/assets/zynk_icon.png" />
-  <link rel="apple-touch-icon" href="/assets/zynk_icon.png" />
+  <link rel="icon" type="image/png" href="/assets/zynk_icon.png?v=15" />
+  <link rel="apple-touch-icon" href="/assets/zynk_icon.png?v=15" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
@@ -25,7 +25,7 @@
   <section class="login-screen" id="login-screen" hidden>
     <div class="login-card">
       <div class="login-logo-wrap">
-        <img src="/assets/zynk_icon.png" alt="Zynk Music" class="login-logo" />
+        <img src="/assets/zynk_icon.png?v=15" alt="Zynk Music" class="login-logo" />
       </div>
       <p class="eyebrow">ZYNK MUSIC</p>
       <h1>Sua música em qualquer lugar</h1>
@@ -61,10 +61,14 @@
     <!-- Top Header -->
     <header class="app-header">
       <button type="button" class="header-brand" id="brand-home-btn">
-        <img src="/assets/zynk_icon.png" alt="Zynk Music" class="brand-logo" />
+        <img src="/assets/zynk_icon.png?v=15" alt="Zynk Music" class="brand-logo" />
         <span class="brand-title">Zynk Music</span>
       </button>
       <div class="header-actions">
+        <button type="button" class="icon-btn notif-btn" id="open-notifications-btn" title="Notificações" aria-label="Notificações">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span class="notif-badge" id="notif-badge" hidden>0</span>
+        </button>
         <button type="button" class="icon-btn" id="open-recap-btn" title="Recap" aria-label="Recap">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/></svg>
         </button>
@@ -462,6 +466,25 @@
         <div class="about-footer">
           <p>Zynk Music para iPhone e Web</p>
           <a href="/" class="text-link">Voltar ao site oficial</a>
+        </div>
+      </section>
+
+      <!-- TAB: NOTIFICAÇÕES -->
+      <section class="view" id="view-notifications" data-view="notifications">
+        <div class="section-row" style="margin-bottom:14px">
+          <div style="display:flex;align-items:center;gap:8px">
+            <button type="button" class="icon-btn sm" id="notif-back-btn" aria-label="Voltar">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+            <h1 style="margin:0;font-size:22px">Notificações</h1>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button type="button" class="pill-btn secondary sm" id="notif-mark-all-btn" hidden>Marcar lidas</button>
+            <button type="button" class="pill-btn secondary sm" id="notif-clear-btn" hidden>Limpar</button>
+          </div>
+        </div>
+        <div id="notifications-list" class="notif-list">
+          <div class="empty-card">Carregando notificações...</div>
         </div>
       </section>
     </main>

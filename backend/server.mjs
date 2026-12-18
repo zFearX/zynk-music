@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createMp3DownloadHandler } from './mp3-download.mjs';
 import { createAdminStatsModule } from './admin-stats.mjs';
+import { createNotificationsModule } from './notifications.mjs';
 
 const handleMp3Download = createMp3DownloadHandler();
 
@@ -42,15 +43,15 @@ const GOOGLE_CLIENT_SECRET = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
 const SUPABASE_ANON_KEY = (process.env.SUPABASE_ANON_KEY || '').trim();
 const ADMIN_STATS_KEY = (process.env.ADMIN_STATS_KEY || '').trim();
-const APP_LATEST_VERSION = (process.env.APP_LATEST_VERSION || '1.4.0').trim();
-const APP_LATEST_BUILD = Number(process.env.APP_LATEST_BUILD || 9);
+const APP_LATEST_VERSION = (process.env.APP_LATEST_VERSION || '1.4.1').trim();
+const APP_LATEST_BUILD = Number(process.env.APP_LATEST_BUILD || 10);
 const APP_WINDOWS_URL = (process.env.APP_WINDOWS_URL || '').trim();
 const APP_ANDROID_URL = (process.env.APP_ANDROID_URL || '').trim();
 const APP_RELEASE_NOTES = (process.env.APP_RELEASE_NOTES || 'Zynk Music pronto para ouvir com amigos!').trim();
 const GITHUB_REPO = (process.env.GITHUB_REPO || 'zFearX/zynk-music').trim();
 const WEBSITE_DIR = path.join(__dirname, '..', 'website');
 const PWA_DIR = path.join(__dirname, '..', 'pwa');
-const PWA_BUILD_REV = '13'; // Bump to trigger Render deploy when only pwa/website changes
+const PWA_BUILD_REV = '15'; // Bump to trigger Render deploy when only pwa/website changes
 const ICON_FILE = path.join(__dirname, '..', 'assets', 'icon', 'zynk_icon.png');
 let githubReleaseCache = null;
 let githubReleasesListCache = null;
@@ -2356,11 +2357,18 @@ const adminStats = createAdminStatsModule({
   sendJson,
 });
 
+const notificationsMod = createNotificationsModule({
+  supabaseUrl: SUPABASE_URL,
+  supabaseAnonKey: SUPABASE_ANON_KEY,
+  readJsonBody,
+  sendJson,
+});
+
 const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type',
     });
     res.end();
@@ -2370,6 +2378,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
   if (await adminStats.handleRequest(req, res, url)) return;
   adminStats.trackPassiveRequest(req, url);
+  if (await notificationsMod.handleRequest(req, res, url)) return;
   if (await handleMp3Download(req, res, url)) return;
 
   try {
@@ -3096,8 +3105,9 @@ const server = http.createServer(async (req, res) => {
         socialFollowing.set(followerId, new Set());
       }
       const set = socialFollowing.get(followerId);
+      const wasFollowing = set.has(targetId);
       const shouldFollow =
-        body.follow !== undefined ? Boolean(body.follow) : !set.has(targetId);
+        body.follow !== undefined ? Boolean(body.follow) : !wasFollowing;
       if (shouldFollow) {
         set.add(targetId);
       } else {
@@ -3105,6 +3115,26 @@ const server = http.createServer(async (req, res) => {
       }
       scheduleSaveSocialStore();
       await syncSocialFollowSupabase(followerId, targetId, set.has(targetId));
+
+      if (shouldFollow && !wasFollowing) {
+        const actor = socialUsers.get(followerId);
+        const actorName = actor?.displayName || String(body.followerName || 'Alguém').trim() || 'Alguém';
+        const targetFollowsBack = Boolean(socialFollowing.get(targetId)?.has(followerId));
+        notificationsMod
+          .createNotification({
+            recipientId: targetId,
+            type: targetFollowsBack ? 'follow_back' : 'follow',
+            actorId: followerId,
+            actorName,
+            actorPhotoUrl: actor?.photoUrl || null,
+            title: targetFollowsBack ? 'Seguiu você de volta' : 'Novo seguidor',
+            body: targetFollowsBack
+              ? `${actorName} seguiu você de volta.`
+              : `${actorName} começou a seguir você.`,
+            targetRoute: `/user/${followerId}`,
+          })
+          .catch(() => {});
+      }
 
       const target = socialUsers.get(targetId) || { id: targetId };
       sendJson(res, 200, {
@@ -3208,13 +3238,49 @@ const server = http.createServer(async (req, res) => {
       }
       let code = generateCollabCode();
       while (collabPlaylistsMap.has(code)) code = generateCollabCode();
+
+      let coverImageUrl = body.coverImageUrl ? String(body.coverImageUrl).trim() : null;
+      const coverBase64 = body.coverImageBase64 ? String(body.coverImageBase64).trim() : '';
+      if (coverBase64) {
+        const cleanB64 = coverBase64.replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '');
+        const ext = String(body.coverExt || 'jpg').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'jpg';
+        const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+        const buf = Buffer.from(cleanB64, 'base64');
+        if (buf.length > 0 && buf.length <= 4 * 1024 * 1024) {
+          if (SUPABASE_URL && SUPABASE_ANON_KEY) {
+            try {
+              const objPath = `collab-covers/${code}_${Date.now()}.${ext}`;
+              const up = await fetch(
+                `${SUPABASE_URL}/storage/v1/object/zynk-creator-audio/${objPath}`,
+                {
+                  method: 'POST',
+                  headers: {
+                    apikey: SUPABASE_ANON_KEY,
+                    Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+                    'Content-Type': mime,
+                    'x-upsert': 'true',
+                  },
+                  body: buf,
+                },
+              );
+              if (up.ok) {
+                coverImageUrl = `${SUPABASE_URL}/storage/v1/object/public/zynk-creator-audio/${objPath}`;
+              }
+            } catch (_) {}
+          }
+          if (!coverImageUrl && buf.length <= 450 * 1024) {
+            coverImageUrl = `data:${mime};base64,${cleanB64}`;
+          }
+        }
+      }
+
       const pl = {
         code,
         name,
         description,
         ownerId,
         ownerName,
-        coverImageUrl: body.coverImageUrl ? String(body.coverImageUrl) : null,
+        coverImageUrl,
         memberIds: [ownerId],
         tracks,
         updatedAt: new Date().toISOString(),
@@ -3241,6 +3307,63 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
+      if (action === 'meta' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        if (body.name !== undefined) {
+          const nextName = String(body.name || '').trim();
+          if (nextName) pl.name = nextName;
+        }
+        if (body.description !== undefined) {
+          pl.description = String(body.description || '').trim();
+        }
+        if (body.clearCover === true) {
+          pl.coverImageUrl = null;
+        } else if (body.coverImageBase64) {
+          const cleanB64 = String(body.coverImageBase64)
+            .trim()
+            .replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '');
+          const ext = String(body.coverExt || 'jpg').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'jpg';
+          const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+          const buf = Buffer.from(cleanB64, 'base64');
+          if (buf.length > 0 && buf.length <= 4 * 1024 * 1024) {
+            let uploadedUrl = null;
+            if (SUPABASE_URL && SUPABASE_ANON_KEY) {
+              try {
+                const objPath = `collab-covers/${code}_${Date.now()}.${ext}`;
+                const up = await fetch(
+                  `${SUPABASE_URL}/storage/v1/object/zynk-creator-audio/${objPath}`,
+                  {
+                    method: 'POST',
+                    headers: {
+                      apikey: SUPABASE_ANON_KEY,
+                      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+                      'Content-Type': mime,
+                      'x-upsert': 'true',
+                    },
+                    body: buf,
+                  },
+                );
+                if (up.ok) {
+                  uploadedUrl = `${SUPABASE_URL}/storage/v1/object/public/zynk-creator-audio/${objPath}`;
+                }
+              } catch (_) {}
+            }
+            if (uploadedUrl) {
+              pl.coverImageUrl = uploadedUrl;
+            } else if (buf.length <= 450 * 1024) {
+              pl.coverImageUrl = `data:${mime};base64,${cleanB64}`;
+            }
+          }
+        } else if (body.coverImageUrl !== undefined) {
+          const rawUrl = String(body.coverImageUrl || '').trim();
+          pl.coverImageUrl = rawUrl || null;
+        }
+        pl.updatedAt = new Date().toISOString();
+        await saveCollabPlaylistSupabase(pl);
+        sendJson(res, 200, { ok: true, playlist: pl });
+        return;
+      }
+
       if (action === 'join' && req.method === 'POST') {
         const body = await readJsonBody(req);
         const userId = String(body.userId || '').trim();
@@ -3252,6 +3375,20 @@ const server = http.createServer(async (req, res) => {
           pl.memberIds.push(userId);
           pl.updatedAt = new Date().toISOString();
           await saveCollabPlaylistSupabase(pl);
+          const actor = socialUsers.get(userId);
+          const actorName = actor?.displayName || String(body.userName || 'Um amigo').trim() || 'Um amigo';
+          notificationsMod
+            .createNotification({
+              recipientId: pl.ownerId,
+              type: 'collab_join',
+              actorId: userId,
+              actorName,
+              actorPhotoUrl: actor?.photoUrl || null,
+              title: 'Playlist colaborativa',
+              body: `${actorName} entrou na playlist "${pl.name}".`,
+              targetRoute: '/library',
+            })
+            .catch(() => {});
         }
         sendJson(res, 200, { ok: true, playlist: pl });
         return;
@@ -3270,6 +3407,24 @@ const server = http.createServer(async (req, res) => {
         } else if (body.track && typeof body.track === 'object' && body.track.id) {
           if (!pl.tracks.some((t) => String(t.id) === String(body.track.id))) {
             pl.tracks.push(body.track);
+            const actor = userId ? socialUsers.get(userId) : null;
+            const actorName = actor?.displayName || String(body.userName || 'Um amigo').trim() || 'Um amigo';
+            const recipients = new Set([pl.ownerId, ...pl.memberIds]);
+            for (const rid of recipients) {
+              if (!rid || rid === userId) continue;
+              notificationsMod
+                .createNotification({
+                  recipientId: rid,
+                  type: 'collab_track',
+                  actorId: userId || null,
+                  actorName,
+                  actorPhotoUrl: actor?.photoUrl || null,
+                  title: `Nova música em "${pl.name}"`,
+                  body: `${actorName} adicionou "${body.track.title || 'uma música'}".`,
+                  targetRoute: '/library',
+                })
+                .catch(() => {});
+            }
           }
         }
         pl.updatedAt = new Date().toISOString();
@@ -3580,6 +3735,22 @@ const server = http.createServer(async (req, res) => {
       creatorTracks.set(record.id, record);
       searchCache.clear();
       lyricsCache.clear();
+      // Notify followers of this creator about the new release
+      const followers = getFollowersOf(creatorId);
+      for (const fid of followers) {
+        notificationsMod
+          .createNotification({
+            recipientId: fid,
+            type: 'creator_track',
+            actorId: creatorId,
+            actorName: record.creatorName,
+            actorPhotoUrl: record.creatorPhotoUrl || record.artworkUrl || null,
+            title: 'Novo lançamento',
+            body: `${record.creatorName} publicou "${record.title}".`,
+            targetRoute: `/user/${creatorId}`,
+          })
+          .catch(() => {});
+      }
       sendJson(res, 200, { ok: true, track: mapCreatorTrackToZynkTrack(record) });
       return;
     }
@@ -3884,6 +4055,19 @@ const server = http.createServer(async (req, res) => {
         }
         room.version += 1;
         room.updatedAt = Date.now();
+        const prevHost = room.memberMap.get(requesterId);
+        notificationsMod
+          .createNotification({
+            recipientId: target.id,
+            type: 'jam_host',
+            actorId: requesterId,
+            actorName: prevHost?.name || 'Anfitrião',
+            actorPhotoUrl: prevHost?.photoUrl || null,
+            title: 'Controle da Zynk Jam',
+            body: `${prevHost?.name || 'O anfitrião'} passou o controle de Host da sala ${room.code} para você.`,
+            targetRoute: '/home',
+          })
+          .catch(() => {});
         sendJson(res, 200, serializeJamRoom(room));
         return;
       }
@@ -3902,6 +4086,19 @@ const server = http.createServer(async (req, res) => {
         });
         room.version += 1;
         room.updatedAt = Date.now();
+        const prevHost = room.memberMap.get(requesterId);
+        notificationsMod
+          .createNotification({
+            recipientId: target.id,
+            type: 'jam_host',
+            actorId: requesterId,
+            actorName: prevHost?.name || 'Anfitrião',
+            actorPhotoUrl: prevHost?.photoUrl || null,
+            title: 'Controle da Zynk Jam',
+            body: `${prevHost?.name || 'O anfitrião'} passou o controle de Host da sala ${room.code} para você.`,
+            targetRoute: '/home',
+          })
+          .catch(() => {});
         sendJson(res, 200, serializeJamRoom(room));
         return;
       }

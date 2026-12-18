@@ -7,6 +7,7 @@ import '../features/auth/presentation/login_screen.dart';
 import '../features/creator/presentation/creator_studio_screen.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/library/presentation/library_screen.dart';
+import '../features/notifications/presentation/notifications_screen.dart';
 import '../features/profile/presentation/profile_screen.dart';
 import '../features/recap/presentation/recap_screen.dart';
 import '../features/search/presentation/search_screen.dart';
@@ -102,6 +103,12 @@ final routerProvider = Provider<GoRouter>((ref) {
               child: ProfileScreen(
                 userId: state.pathParameters['id'],
               ),
+            ),
+          ),
+          GoRoute(
+            path: '/notifications',
+            pageBuilder: (context, state) => const NoTransitionPage(
+              child: NotificationsScreen(),
             ),
           ),
           GoRoute(

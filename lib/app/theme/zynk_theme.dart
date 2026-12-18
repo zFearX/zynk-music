@@ -48,21 +48,40 @@ class ZynkThemeState {
 
   ThemeData toThemeData() {
     final isDark = preset.brightness == Brightness.dark;
-    final onAccent =
-        ThemeData.estimateBrightnessForColor(accent) == Brightness.dark
-            ? Colors.white
-            : const Color(0xFF090B10);
+    final onAccent = accent.computeLuminance() > 0.42
+        ? const Color(0xFF090B10)
+        : Colors.white;
+
+    // Ensure accent-colored text/links/icons always have crisp readability
+    // on dark backgrounds (e.g. Crimson, Indigo, Deep Purple themes).
+    final accentHsl = HSLColor.fromColor(accent);
+    final readableAccent = isDark
+        ? (accent.computeLuminance() < 0.28
+            ? accentHsl
+                .withLightness(accentHsl.lightness.clamp(0.66, 0.78))
+                .toColor()
+            : accent)
+        : (accent.computeLuminance() > 0.45
+            ? accentHsl
+                .withLightness(accentHsl.lightness.clamp(0.28, 0.42))
+                .toColor()
+            : accent);
 
     final colorScheme = ColorScheme(
       brightness: preset.brightness,
       primary: accent,
       onPrimary: onAccent,
-      secondary: accent.withValues(alpha: 0.85),
+      primaryContainer: accent.withValues(alpha: isDark ? 0.24 : 0.16),
+      onPrimaryContainer: preset.textPrimary,
+      secondary: readableAccent,
       onSecondary: onAccent,
+      secondaryContainer: accent.withValues(alpha: isDark ? 0.22 : 0.15),
+      onSecondaryContainer: preset.textPrimary,
       error: const Color(0xFFEF4444),
       onError: Colors.white,
       surface: preset.surface,
       onSurface: preset.textPrimary,
+      onSurfaceVariant: preset.textSecondary,
       surfaceContainerHighest: preset.surfaceElevated,
       outline: preset.border,
     );
@@ -110,6 +129,39 @@ class ZynkThemeState {
           fontFamily: headingFont,
           fontWeight: FontWeight.w600,
         ),
+        bodySmall: bodyTheme.bodySmall?.copyWith(
+          color: preset.textSecondary,
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          foregroundColor: onAccent,
+          backgroundColor: accent,
+          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: preset.textPrimary,
+          backgroundColor: preset.surfaceElevated.withValues(
+            alpha: isDark ? 0.55 : 0.85,
+          ),
+          side: BorderSide(
+            color: preset.border.withValues(alpha: isDark ? 0.95 : 1.0),
+          ),
+          textStyle: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: readableAccent,
+          textStyle: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(
+          foregroundColor: preset.textPrimary,
+        ),
       ),
       appBarTheme: AppBarTheme(
         backgroundColor: preset.background,
@@ -129,6 +181,7 @@ class ZynkThemeState {
         filled: true,
         fillColor: preset.surfaceElevated,
         hintStyle: TextStyle(color: preset.textSecondary),
+        labelStyle: TextStyle(color: preset.textSecondary),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: preset.border),
@@ -139,17 +192,22 @@ class ZynkThemeState {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: accent, width: 1.6),
+          borderSide: BorderSide(color: readableAccent, width: 1.6),
         ),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       ),
       chipTheme: ChipThemeData(
         backgroundColor: preset.surfaceElevated,
-        selectedColor: accent.withValues(alpha: 0.2),
+        selectedColor: accent.withValues(alpha: isDark ? 0.28 : 0.18),
         labelStyle: TextStyle(
           color: preset.textPrimary,
-          fontWeight: FontWeight.w500,
+          fontWeight: FontWeight.w600,
         ),
+        secondaryLabelStyle: TextStyle(
+          color: preset.textPrimary,
+          fontWeight: FontWeight.w700,
+        ),
+        checkmarkColor: readableAccent,
         side: BorderSide(color: preset.border),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       ),
@@ -163,19 +221,19 @@ class ZynkThemeState {
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: preset.surface,
-        indicatorColor: accent.withValues(alpha: 0.18),
+        indicatorColor: accent.withValues(alpha: 0.2),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return TextStyle(
             fontSize: 12,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected ? accent : preset.textSecondary,
+            color: selected ? readableAccent : preset.textSecondary,
           );
         }),
         iconTheme: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return IconThemeData(
-            color: selected ? accent : preset.textSecondary,
+            color: selected ? readableAccent : preset.textSecondary,
           );
         }),
       ),

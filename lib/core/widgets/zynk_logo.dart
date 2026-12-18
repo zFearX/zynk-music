@@ -13,20 +13,22 @@ class ZynkLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final accent = Theme.of(context).colorScheme.primary;
+    final radius = (size * 0.24).clamp(6.0, 24.0);
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        shape: BoxShape.circle,
+        borderRadius: BorderRadius.circular(radius),
         boxShadow: [
           BoxShadow(
-            color: accent.withValues(alpha: 0.25),
+            color: accent.withValues(alpha: 0.28),
             blurRadius: 12,
             offset: const Offset(0, 3),
           ),
         ],
       ),
-      child: ClipOval(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
         child: Image.asset(
           'assets/icon/zynk_icon.png',
           fit: BoxFit.cover,

@@ -2018,14 +2018,18 @@
       box.innerHTML = '<div class="empty-card">Nenhuma playlist colaborativa ainda. Crie uma acima ou entre com um código COLLAB.</div>';
       return;
     }
-    box.innerHTML = state.collabPlaylists.map((cpl) => `
+    box.innerHTML = state.collabPlaylists.map((cpl) => {
+      const thumb = cpl.coverImageUrl || ((cpl.tracks && cpl.tracks[0]) ? artworkFor(cpl.tracks[0]) : '/assets/zynk_icon.png');
+      return `
       <div class="pl-order-row" data-open-collab="${esc(cpl.code)}" style="cursor:pointer">
+        <img src="${esc(thumb)}" alt="" style="width:46px;height:46px;border-radius:10px;object-fit:cover;flex-shrink:0" />
         <div style="min-width:0;flex:1">
           <strong>${esc(cpl.name)}</strong>
           <p class="muted xs">${esc(cpl.code)} &middot; ${(cpl.tracks || []).length} músicas &middot; ${(cpl.memberIds || []).length} participante(s)</p>
         </div>
         <button type="button" class="pill-btn secondary sm" data-copy-collab="${esc(cpl.code)}">Copiar</button>
-      </div>`).join('');
+      </div>`;
+    }).join('');
     box.querySelectorAll('[data-open-collab]').forEach((row) => {
       row.addEventListener('click', (e) => {
         const cp = e.target.closest('[data-copy-collab]');
@@ -2045,18 +2049,51 @@
     document.getElementById('library-overview').hidden = true;
     document.getElementById('playlist-detail-view').hidden = false;
     const list = cpl.tracks || [];
+    const coverSrc = cpl.coverImageUrl || (list[0] ? artworkFor(list[0]) : '/assets/zynk_icon.png');
     const hero = document.getElementById('playlist-detail-hero');
     hero.innerHTML = `
-      <div>
-        <p class="eyebrow">COLABORATIVA &middot; ${esc(cpl.code)}</p>
-        <h1>${esc(cpl.name)}</h1>
-        <p class="muted sm">Por ${esc(cpl.ownerName)} &middot; ${(cpl.memberIds || []).length} participante(s) &middot; ${list.length} músicas</p>
+      <div style="display:flex;align-items:center;gap:14px">
+        <label class="pl-cover-picker" title="Trocar foto da playlist colaborativa" style="position:relative;cursor:pointer;flex-shrink:0">
+          <img src="${esc(coverSrc)}" alt="" style="width:86px;height:86px;border-radius:14px;object-fit:cover;display:block" />
+          <input type="file" accept="image/*" id="cpl-cover-input" hidden />
+        </label>
+        <div style="min-width:0;flex:1">
+          <p class="eyebrow">COLABORATIVA &middot; ${esc(cpl.code)}</p>
+          <h1>${esc(cpl.name)}</h1>
+          <p class="muted sm">Por ${esc(cpl.ownerName)} &middot; ${(cpl.memberIds || []).length} participante(s) &middot; ${list.length} músicas</p>
+        </div>
       </div>
       <div class="row-gap">
         <button type="button" class="pill-btn primary sm" id="cpl-play-btn">${ICONS.play}<span>Tocar</span></button>
+        <button type="button" class="pill-btn secondary sm" id="cpl-photo-btn">Trocar foto</button>
         <button type="button" class="pill-btn secondary sm" id="cpl-copy-btn">Copiar ${esc(cpl.code)}</button>
         <button type="button" class="pill-btn danger sm" id="cpl-leave-btn">Sair / Excluir</button>
       </div>`;
+    const cplCoverInput = document.getElementById('cpl-cover-input');
+    document.getElementById('cpl-photo-btn').addEventListener('click', () => cplCoverInput.click());
+    cplCoverInput.addEventListener('change', async () => {
+      const file = cplCoverInput.files && cplCoverInput.files[0];
+      if (!file) return;
+      try {
+        const dataUrl = await compressImageFileToDataUrl(file, 360);
+        const resp = await fetch(`/api/collab-playlists/${encodeURIComponent(cpl.code)}/meta`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId: state.user?.id || '',
+            coverImageBase64: dataUrl,
+            coverExt: 'jpg',
+          }),
+        });
+        if (resp.ok) {
+          await loadCollabPlaylists();
+          renderLibrary();
+          toast('Foto da playlist colaborativa atualizada.');
+        }
+      } catch {
+        toast('Não foi possível salvar a foto.');
+      }
+    });
     document.getElementById('cpl-play-btn').addEventListener('click', () => {
       if (list.length > 0) playTrack(list[0], list);
     });
@@ -2736,6 +2773,154 @@
   document.getElementById('profile-recap-btn').addEventListener('click', openRecap);
   document.getElementById('recap-back-btn').addEventListener('click', () => switchTab(state.previousTab || 'home'));
 
+  // In-app Notifications
+  state.notifications = [];
+  state.notificationsUnread = 0;
+
+  function formatNotifRelative(iso) {
+    const ms = Date.now() - (Date.parse(iso || '') || Date.now());
+    if (ms < 60000) return 'agora';
+    if (ms < 3600000) return `há ${Math.floor(ms / 60000)} min`;
+    if (ms < 86400000) return `há ${Math.floor(ms / 3600000)} h`;
+    return `há ${Math.floor(ms / 86400000)} d`;
+  }
+
+  function updateNotifBadge() {
+    const btn = document.getElementById('open-notifications-btn');
+    const badge = document.getElementById('notif-badge');
+    const unread = Number(state.notificationsUnread || 0);
+    if (btn) {
+      btn.classList.toggle('has-unread', unread > 0);
+      btn.classList.toggle('is-active', state.activeTab === 'notifications');
+    }
+    if (badge) {
+      badge.hidden = unread <= 0;
+      badge.textContent = unread > 99 ? '99+' : String(unread);
+    }
+  }
+
+  function renderNotifications() {
+    updateNotifBadge();
+    const listEl = document.getElementById('notifications-list');
+    const markAllBtn = document.getElementById('notif-mark-all-btn');
+    const clearBtn = document.getElementById('notif-clear-btn');
+    if (!listEl) return;
+    if (!state.user || !state.user.id) {
+      if (markAllBtn) markAllBtn.hidden = true;
+      if (clearBtn) clearBtn.hidden = true;
+      listEl.innerHTML = '<div class="empty-card">Entre com sua conta Google para receber notificações quando alguém seguir você, seguir de volta ou interagir com suas playlists.</div>';
+      return;
+    }
+    const items = state.notifications || [];
+    if (markAllBtn) markAllBtn.hidden = !(state.notificationsUnread > 0);
+    if (clearBtn) clearBtn.hidden = items.length === 0;
+    if (items.length === 0) {
+      listEl.innerHTML = '<div class="empty-card">Tudo tranquilo por aqui. Novas notificações de seguidores, playlists colaborativas e Zynk Jam aparecerão aqui.</div>';
+      return;
+    }
+    listEl.innerHTML = items.map((n) => {
+      const initials = (n.actorName || 'Z').trim().slice(0, 2).toUpperCase();
+      return `
+        <div class="notif-item ${n.isRead ? '' : 'is-unread'}" data-notif-id="${esc(n.id)}" data-notif-route="${esc(n.targetRoute || '')}">
+          <div class="notif-avatar">
+            ${n.actorPhotoUrl ? `<img src="${esc(n.actorPhotoUrl)}" alt="" />` : esc(initials)}
+          </div>
+          <div class="notif-body">
+            <div class="notif-title-row">
+              ${n.isRead ? '' : '<span class="notif-dot"></span>'}
+              <span>${esc(n.title)}</span>
+              <span class="notif-time">${esc(formatNotifRelative(n.createdAt))}</span>
+            </div>
+            <div class="notif-text">${esc(n.body)}</div>
+          </div>
+        </div>`;
+    }).join('');
+    listEl.querySelectorAll('.notif-item').forEach((el) => {
+      el.addEventListener('click', () => {
+        const id = el.dataset.notifId;
+        const route = el.dataset.notifRoute || '';
+        markNotificationRead(id);
+        if (route.startsWith('/library')) switchTab('library');
+        else if (route.startsWith('/user/')) switchTab('profile');
+        else if (route.startsWith('/home')) switchTab('home');
+      });
+    });
+  }
+
+  async function loadNotifications() {
+    if (!state.user || !state.user.id) {
+      state.notifications = [];
+      state.notificationsUnread = 0;
+      updateNotifBadge();
+      return;
+    }
+    try {
+      const resp = await fetch(`/api/notifications?userId=${encodeURIComponent(state.user.id)}`);
+      if (!resp.ok) return;
+      const data = await resp.json();
+      state.notifications = Array.isArray(data.notifications) ? data.notifications : [];
+      state.notificationsUnread = Number(data.unreadCount || 0);
+      if (state.activeTab === 'notifications') renderNotifications();
+      else updateNotifBadge();
+    } catch {}
+  }
+
+  async function markNotificationRead(id) {
+    if (!state.user || !state.user.id || !id) return;
+    const item = state.notifications.find((n) => n.id === id);
+    if (item && !item.isRead) {
+      item.isRead = true;
+      state.notificationsUnread = Math.max(0, state.notificationsUnread - 1);
+      renderNotifications();
+    }
+    try {
+      await fetch('/api/notifications/read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: state.user.id, id }),
+      });
+    } catch {}
+  }
+
+  async function markAllNotificationsRead() {
+    if (!state.user || !state.user.id) return;
+    state.notifications.forEach((n) => { n.isRead = true; });
+    state.notificationsUnread = 0;
+    renderNotifications();
+    try {
+      await fetch('/api/notifications/read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: state.user.id }),
+      });
+    } catch {}
+  }
+
+  async function clearNotifications() {
+    if (!state.user || !state.user.id) return;
+    state.notifications = [];
+    state.notificationsUnread = 0;
+    renderNotifications();
+    try {
+      await fetch(`/api/notifications?userId=${encodeURIComponent(state.user.id)}`, {
+        method: 'DELETE',
+      });
+    } catch {}
+  }
+
+  document.getElementById('open-notifications-btn').addEventListener('click', () => {
+    if (state.activeTab !== 'notifications') state.previousTab = state.activeTab;
+    switchTab('notifications');
+    renderNotifications();
+    loadNotifications();
+  });
+  document.getElementById('notif-back-btn').addEventListener('click', () => {
+    switchTab(state.previousTab || 'home');
+    updateNotifBadge();
+  });
+  document.getElementById('notif-mark-all-btn').addEventListener('click', markAllNotificationsRead);
+  document.getElementById('notif-clear-btn').addEventListener('click', clearNotifications);
+
   document.getElementById('profile-creator-btn').addEventListener('click', () => {
     switchTab('creator');
     loadMyCreatorTracks();
@@ -2916,7 +3101,7 @@
         body: JSON.stringify({
           clientId: cid,
           platform: isIosDevice ? 'ios-web' : 'web-app',
-          appVersion: '1.4.0',
+          appVersion: '1.4.1',
           userId: state.user?.id || null,
           displayName: state.user?.displayName || null,
         }),
@@ -2944,10 +3129,14 @@
       refreshSocialProfile();
       refreshFriendsActivity();
       loadCollabPlaylists();
+      loadNotifications();
     }
     sendPwaMetricPing();
   });
   setInterval(() => {
-    if (document.visibilityState === 'visible') sendPwaMetricPing();
-  }, 180000);
+    if (document.visibilityState === 'visible') {
+      sendPwaMetricPing();
+      if (state.user) loadNotifications();
+    }
+  }, 45000);
 })();

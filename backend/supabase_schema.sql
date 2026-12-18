@@ -171,3 +171,30 @@ create policy "Allow Zynk client sessions"
   for all
   using (true)
   with check (true);
+
+-- 9. Notificações dentro do app (seguidores, playlists colaborativas, criadores, Jam)
+create table if not exists public.zynk_notifications (
+  id text primary key,
+  recipient_id text not null,
+  type text not null default 'info',
+  actor_id text,
+  actor_name text not null default 'Zynk Music',
+  actor_photo_url text,
+  title text not null,
+  body text not null default '',
+  target_route text,
+  is_read boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_zynk_notifications_recipient
+  on public.zynk_notifications (recipient_id, created_at desc);
+
+alter table public.zynk_notifications enable row level security;
+
+drop policy if exists "Allow Zynk notifications" on public.zynk_notifications;
+create policy "Allow Zynk notifications"
+  on public.zynk_notifications
+  for all
+  using (true)
+  with check (true);

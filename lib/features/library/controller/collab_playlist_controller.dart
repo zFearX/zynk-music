@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -132,14 +133,40 @@ class CollabPlaylistController extends Notifier<CollabPlaylistState> {
     state = state.copyWith(isLoading: false);
   }
 
+  Future<Map<String, dynamic>> _encodeCoverPayload(String? coverSource) async {
+    final raw = (coverSource ?? '').trim();
+    if (raw.isEmpty) return {};
+    if (raw.startsWith('http://') ||
+        raw.startsWith('https://') ||
+        raw.startsWith('data:image/')) {
+      return {'coverImageUrl': raw};
+    }
+    try {
+      final f = File(raw);
+      if (await f.exists()) {
+        final bytes = await f.readAsBytes();
+        if (bytes.isNotEmpty && bytes.length <= 4 * 1024 * 1024) {
+          final ext = raw.split('.').last.toLowerCase();
+          return {
+            'coverImageBase64': base64Encode(bytes),
+            'coverExt': ext.isNotEmpty ? ext : 'jpg',
+          };
+        }
+      }
+    } catch (_) {}
+    return {};
+  }
+
   Future<CollabPlaylist?> create({
     required String name,
     String description = '',
+    String? coverImageUrl,
     List<Track> initialTracks = const [],
   }) async {
     final user = ref.read(authControllerProvider).user;
     if (user == null) return null;
     final baseUrl = ref.read(backendUrlProvider);
+    final coverPayload = await _encodeCoverPayload(coverImageUrl);
     final resp = await http
         .post(
           Uri.parse('$baseUrl/api/collab-playlists/create'),
@@ -149,10 +176,11 @@ class CollabPlaylistController extends Notifier<CollabPlaylistState> {
             'ownerName': user.displayName,
             'name': name.trim(),
             'description': description.trim(),
+            ...coverPayload,
             'tracks': initialTracks.map(_trackToJson).toList(),
           }),
         )
-        .timeout(const Duration(seconds: 15));
+        .timeout(const Duration(seconds: 20));
     if (resp.statusCode == 200) {
       final data = jsonDecode(resp.body) as Map<String, dynamic>;
       final pl = CollabPlaylist.fromJson(
@@ -160,6 +188,45 @@ class CollabPlaylistController extends Notifier<CollabPlaylistState> {
       );
       state = state.copyWith(playlists: [pl, ...state.playlists]);
       return pl;
+    }
+    return null;
+  }
+
+  Future<CollabPlaylist?> updateMeta(
+    String code, {
+    String? name,
+    String? description,
+    String? coverImageUrl,
+    bool clearCover = false,
+  }) async {
+    final user = ref.read(authControllerProvider).user;
+    if (user == null) return null;
+    final baseUrl = ref.read(backendUrlProvider);
+    final coverPayload =
+        clearCover ? {'clearCover': true} : await _encodeCoverPayload(coverImageUrl);
+    final resp = await http
+        .post(
+          Uri.parse('$baseUrl/api/collab-playlists/${Uri.encodeComponent(code)}/meta'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'userId': user.id,
+            if (name != null) 'name': name.trim(),
+            if (description != null) 'description': description.trim(),
+            ...coverPayload,
+          }),
+        )
+        .timeout(const Duration(seconds: 20));
+    if (resp.statusCode == 200) {
+      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      final updated = CollabPlaylist.fromJson(
+        data['playlist'] as Map<String, dynamic>,
+      );
+      state = state.copyWith(
+        playlists: state.playlists
+            .map((p) => p.code == updated.code ? updated : p)
+            .toList(),
+      );
+      return updated;
     }
     return null;
   }

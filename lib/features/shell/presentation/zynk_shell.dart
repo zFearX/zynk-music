@@ -26,6 +26,7 @@ import '../../jam/controller/jam_controller.dart';
 import '../../jam/presentation/jam_dialog.dart';
 import '../../library/controller/library_controller.dart';
 import '../../library/presentation/import_playlist_dialog.dart';
+import '../../notifications/controller/notifications_controller.dart';
 import '../../player/controller/player_controller.dart';
 import '../../player/presentation/lyrics_view.dart';
 import '../../player/presentation/player_bar.dart';
@@ -62,7 +63,10 @@ class _ZynkShellState extends ConsumerState<ZynkShell>
     WidgetsBinding.instance.addObserver(this);
     _cloudSyncTimer = Timer.periodic(
       const Duration(seconds: 45),
-      (_) => _pullCloudUpdatesIfNewer(),
+      (_) {
+        _pullCloudUpdatesIfNewer();
+        ref.read(notificationsProvider.notifier).refresh();
+      },
     );
     _metricsPingTimer = Timer.periodic(
       const Duration(minutes: 3),
@@ -70,6 +74,7 @@ class _ZynkShellState extends ConsumerState<ZynkShell>
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(socialProfileProvider.notifier).syncMyPublicProfile();
+      ref.read(notificationsProvider.notifier).refresh();
       _sendAppMetricPing();
     });
     AndroidPlaybackBridge.bindCallbacks(
@@ -106,6 +111,7 @@ class _ZynkShellState extends ConsumerState<ZynkShell>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _pullCloudUpdatesIfNewer();
+      ref.read(notificationsProvider.notifier).refresh();
       _sendAppMetricPing();
     }
   }
@@ -653,6 +659,15 @@ class _ZynkShellState extends ConsumerState<ZynkShell>
                                     ),
                                   ),
                                   const SizedBox(width: 8),
+                                  _NotificationBellButton(
+                                    isActive: widget.location
+                                        .startsWith('/notifications'),
+                                    accent: themeState.accent,
+                                    surface: themeState.preset.surface,
+                                    onPressed: () =>
+                                        context.go('/notifications'),
+                                  ),
+                                  const SizedBox(width: 4),
                                   IconButton(
                                     tooltip: 'Temas & Aparência',
                                     onPressed: () => context.go('/settings'),
@@ -766,39 +781,12 @@ class _ZynkShellState extends ConsumerState<ZynkShell>
                 ],
               ),
               actions: [
-                if (Platform.isAndroid)
-                  IconButton(
-                    tooltip: 'Picture-in-Picture (Janela flutuante)',
-                    visualDensity: VisualDensity.compact,
-                    constraints: const BoxConstraints(
-                      minWidth: 36,
-                      minHeight: 36,
-                    ),
-                    padding: EdgeInsets.zero,
-                    onPressed: () => AndroidPlaybackBridge.enterPip(),
-                    icon: const Icon(
-                      Icons.picture_in_picture_alt_rounded,
-                      size: 20,
-                    ),
-                  ),
-                IconButton(
-                  tooltip: 'Modo Bolso (Tela Preta OLED)',
-                  visualDensity: VisualDensity.compact,
-                  constraints: const BoxConstraints(
-                    minWidth: 36,
-                    minHeight: 36,
-                  ),
-                  padding: EdgeInsets.zero,
-                  onPressed: () =>
-                      ref.read(pocketModeProvider.notifier).enable(),
-                  icon: const Icon(Icons.bedtime_outlined, size: 20),
-                ),
                 IconButton(
                   tooltip: 'Zynk Jam (Ouvir Juntos)',
                   visualDensity: VisualDensity.compact,
                   constraints: const BoxConstraints(
-                    minWidth: 36,
-                    minHeight: 36,
+                    minWidth: 38,
+                    minHeight: 38,
                   ),
                   padding: EdgeInsets.zero,
                   onPressed: () => showZynkJamDialog(context, ref),
@@ -808,19 +796,62 @@ class _ZynkShellState extends ConsumerState<ZynkShell>
                     color: jamInRoom ? themeState.accent : null,
                   ),
                 ),
-                IconButton(
-                  tooltip: 'Temas & Layout',
-                  visualDensity: VisualDensity.compact,
-                  constraints: const BoxConstraints(
-                    minWidth: 36,
-                    minHeight: 36,
-                  ),
+                _NotificationBellButton(
+                  isActive: widget.location.startsWith('/notifications'),
+                  accent: themeState.accent,
+                  surface: themeState.preset.surface,
+                  compact: true,
+                  onPressed: () => context.go('/notifications'),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: 'Mais opções',
                   padding: EdgeInsets.zero,
-                  onPressed: () => context.go('/settings'),
-                  icon: const Icon(Icons.palette_outlined, size: 20),
+                  icon: const Icon(Icons.more_vert_rounded, size: 20),
+                  onSelected: (value) {
+                    if (value == 'themes') {
+                      context.go('/settings');
+                    } else if (value == 'pocket') {
+                      ref.read(pocketModeProvider.notifier).enable();
+                    } else if (value == 'pip') {
+                      AndroidPlaybackBridge.enterPip();
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    const PopupMenuItem(
+                      value: 'themes',
+                      child: Row(
+                        children: [
+                          Icon(Icons.palette_outlined, size: 19),
+                          SizedBox(width: 10),
+                          Text('Temas & Layout'),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: 'pocket',
+                      child: Row(
+                        children: [
+                          Icon(Icons.bedtime_outlined, size: 19),
+                          SizedBox(width: 10),
+                          Text('Modo Bolso (OLED)'),
+                        ],
+                      ),
+                    ),
+                    if (Platform.isAndroid)
+                      const PopupMenuItem(
+                        value: 'pip',
+                        child: Row(
+                          children: [
+                            Icon(Icons.picture_in_picture_alt_rounded, size: 19),
+                            SizedBox(width: 10),
+                            Text('Janela flutuante (PiP)'),
+                          ],
+                        ),
+                      ),
+                  ],
                 ),
                 Padding(
-                  padding: const EdgeInsets.only(left: 2, right: 8),
+                  padding: const EdgeInsets.only(left: 2, right: 10),
                   child: Tooltip(
                     message: 'Seu Perfil & Amigos',
                     child: InkWell(
@@ -1440,6 +1471,78 @@ class _ClickableProfileButtonState extends State<_ClickableProfileButton> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _NotificationBellButton extends ConsumerWidget {
+  const _NotificationBellButton({
+    required this.isActive,
+    required this.accent,
+    required this.surface,
+    required this.onPressed,
+    this.compact = false,
+  });
+
+  final bool isActive;
+  final Color accent;
+  final Color surface;
+  final VoidCallback onPressed;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final unread = ref.watch(
+      notificationsProvider.select((s) => s.unreadCount),
+    );
+    final badgeLabel = unread > 99 ? '99+' : '$unread';
+    final onAccent =
+        accent.computeLuminance() > 0.55 ? Colors.black : Colors.white;
+
+    return IconButton(
+      tooltip: unread > 0 ? 'Notificações ($unread)' : 'Notificações',
+      visualDensity: compact ? VisualDensity.compact : null,
+      constraints: compact
+          ? const BoxConstraints(minWidth: 36, minHeight: 36)
+          : null,
+      padding: compact ? EdgeInsets.zero : null,
+      onPressed: onPressed,
+      icon: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Icon(
+            isActive || unread > 0
+                ? Icons.notifications_rounded
+                : Icons.notifications_outlined,
+            size: compact ? 20 : 22,
+            color: (isActive || unread > 0) ? accent : null,
+          ),
+          if (unread > 0)
+            Positioned(
+              right: compact ? -5 : -6,
+              top: compact ? -5 : -6,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1),
+                constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                decoration: BoxDecoration(
+                  color: accent,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: surface, width: 1.5),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  badgeLabel,
+                  style: TextStyle(
+                    color: onAccent,
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w900,
+                    height: 1.1,
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

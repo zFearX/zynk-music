@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -78,191 +79,353 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           playlist: playlist,
           tracks: library.tracksForPlaylist(playlist),
           onBack: () => setState(() => _openPlaylistId = null),
+          onConvertedToCollab: (code) => setState(() {
+            _openPlaylistId = null;
+            _tab = _LibraryTab.collab;
+            _openCollabCode = code;
+          }),
         );
       }
     }
 
+    final isCompactMobile = MediaQuery.sizeOf(context).width < 680;
+
+    Future<void> handleImportFiles() async {
+      final count = await ref
+          .read(libraryControllerProvider.notifier)
+          .importLocalFiles();
+      if (context.mounted && count > 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$count música(s) local importada(s)!')),
+        );
+      }
+    }
+
+    Future<void> handleImportFolder() async {
+      final count = await ref
+          .read(libraryControllerProvider.notifier)
+          .importLocalFolder();
+      if (context.mounted && count > 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$count música(s) importada(s) da pasta!')),
+        );
+      }
+    }
+
+    Future<void> handleSyncSpotify() async {
+      try {
+        final res = await ref
+            .read(libraryControllerProvider.notifier)
+            .importSpotifyLibrary();
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Spotify sincronizado: ${res.tracksImported} faixas e ${res.playlistsImported} playlists!',
+              ),
+            ),
+          );
+        }
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Erro: $e')),
+          );
+        }
+      }
+    }
+
+    Future<void> handleImportPlaylist() async {
+      final imported = await showImportPlaylistDialog(context, ref);
+      if (context.mounted && imported != null) {
+        setState(() => _openPlaylistId = imported.id);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Playlist "${imported.name}" importada com ${imported.trackIds.length} músicas!',
+            ),
+          ),
+        );
+      }
+    }
+
+    final tabChips = <Widget>[
+      ChoiceChip(
+        label: Text('Playlists (${library.playlists.length})'),
+        selected: _tab == _LibraryTab.playlists,
+        onSelected: (_) => setState(() => _tab = _LibraryTab.playlists),
+      ),
+      ChoiceChip(
+        label: Text('Colaborativas (${collabState.playlists.length})'),
+        selected: _tab == _LibraryTab.collab,
+        onSelected: (_) {
+          setState(() {
+            _tab = _LibraryTab.collab;
+            _isReorderingPlaylists = false;
+          });
+          ref.read(collabPlaylistProvider.notifier).refresh();
+        },
+      ),
+      ChoiceChip(
+        label: Text('Curtidas (${library.likedTracks.length})'),
+        selected: _tab == _LibraryTab.liked,
+        onSelected: (_) => setState(() {
+          _tab = _LibraryTab.liked;
+          _isReorderingPlaylists = false;
+        }),
+      ),
+      ChoiceChip(
+        label: Text('Locais (${library.localTracks.length})'),
+        selected: _tab == _LibraryTab.local,
+        onSelected: (_) => setState(() {
+          _tab = _LibraryTab.local;
+          _isReorderingPlaylists = false;
+        }),
+      ),
+      ChoiceChip(
+        label: Text('Todas (${library.tracks.length})'),
+        selected: _tab == _LibraryTab.all,
+        onSelected: (_) => setState(() {
+          _tab = _LibraryTab.all;
+          _isReorderingPlaylists = false;
+        }),
+      ),
+    ];
+
     final libraryHeader = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          runSpacing: 12,
-          spacing: 12,
-          children: [
-            Text(
-              'Sua Biblioteca',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
-            Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    final count = await ref
-                        .read(libraryControllerProvider.notifier)
-                        .importLocalFiles();
-                    if (context.mounted && count > 0) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('$count música(s) local importada(s)!'),
-                        ),
-                      );
-                    }
-                  },
-                  icon: const Icon(Icons.audio_file_rounded, size: 18),
-                  label: const Text('Importar Arquivos'),
+        if (isCompactMobile)
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Sua Biblioteca',
+                  style: Theme.of(context).textTheme.headlineSmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    final count = await ref
-                        .read(libraryControllerProvider.notifier)
-                        .importLocalFolder();
-                    if (context.mounted && count > 0) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('$count música(s) importada(s) da pasta!'),
-                        ),
-                      );
-                    }
-                  },
-                  icon: const Icon(Icons.create_new_folder_rounded, size: 18),
-                  label: const Text('Importar Pasta'),
-                ),
-                if (creds.isSpotifyConnected)
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      try {
-                        final res = await ref
-                            .read(libraryControllerProvider.notifier)
-                            .importSpotifyLibrary();
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                'Spotify sincronizado: ${res.tracksImported} faixas e ${res.playlistsImported} playlists!',
-                              ),
-                            ),
-                          );
-                        }
-                      } catch (e) {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Erro: $e')),
-                          );
-                        }
-                      }
-                    },
-                    icon: const Icon(
-                      Icons.graphic_eq_rounded,
-                      size: 18,
-                      color: Color(0xFF1DB954),
-                    ),
-                    label: const Text('Sincronizar Spotify'),
+              ),
+              if (_tab == _LibraryTab.playlists && library.playlists.length > 1)
+                IconButton(
+                  tooltip: _isReorderingPlaylists
+                      ? 'Concluir ordem'
+                      : 'Reordenar playlists',
+                  onPressed: () => setState(
+                    () => _isReorderingPlaylists = !_isReorderingPlaylists,
                   ),
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    final imported =
-                        await showImportPlaylistDialog(context, ref);
-                    if (context.mounted && imported != null) {
-                      setState(() => _openPlaylistId = imported.id);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'Playlist "${imported.name}" importada com ${imported.trackIds.length} músicas!',
+                  icon: Icon(
+                    _isReorderingPlaylists
+                        ? Icons.check_rounded
+                        : Icons.swap_vert_rounded,
+                    color: _isReorderingPlaylists ? themeState.accent : null,
+                  ),
+                ),
+              PopupMenuButton<String>(
+                tooltip: 'Criar ou importar',
+                onSelected: (value) {
+                  if (value == 'new') {
+                    showCreatePlaylistDialog(context, ref);
+                  } else if (value == 'import_pl') {
+                    handleImportPlaylist();
+                  } else if (value == 'import_files') {
+                    handleImportFiles();
+                  } else if (value == 'import_folder') {
+                    handleImportFolder();
+                  } else if (value == 'spotify') {
+                    handleSyncSpotify();
+                  }
+                },
+                itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: 'new',
+                    child: Row(
+                      children: [
+                        Icon(Icons.add_rounded, size: 19),
+                        SizedBox(width: 10),
+                        Text('Nova Playlist'),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'import_pl',
+                    child: Row(
+                      children: [
+                        Icon(Icons.cloud_download_rounded, size: 19),
+                        SizedBox(width: 10),
+                        Text('Importar Playlist (Link)'),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'import_files',
+                    child: Row(
+                      children: [
+                        Icon(Icons.audio_file_rounded, size: 19),
+                        SizedBox(width: 10),
+                        Text('Importar Arquivos'),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'import_folder',
+                    child: Row(
+                      children: [
+                        Icon(Icons.create_new_folder_rounded, size: 19),
+                        SizedBox(width: 10),
+                        Text('Importar Pasta'),
+                      ],
+                    ),
+                  ),
+                  if (creds.isSpotifyConnected)
+                    const PopupMenuItem(
+                      value: 'spotify',
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.graphic_eq_rounded,
+                            size: 19,
+                            color: Color(0xFF1DB954),
                           ),
+                          SizedBox(width: 10),
+                          Text('Sincronizar Spotify'),
+                        ],
+                      ),
+                    ),
+                ],
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: themeState.accent,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.add_rounded,
+                        size: 18,
+                        color: themeState.accent.computeLuminance() > 0.42
+                            ? const Color(0xFF090B10)
+                            : Colors.white,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Novo',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                          color: themeState.accent.computeLuminance() > 0.42
+                              ? const Color(0xFF090B10)
+                              : Colors.white,
                         ),
-                      );
-                    }
-                  },
-                  icon: const Icon(Icons.cloud_download_rounded, size: 18),
-                  label: const Text('Importar Playlist'),
+                      ),
+                    ],
+                  ),
                 ),
-                FilledButton.icon(
-                  onPressed: () => showCreatePlaylistDialog(context, ref),
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('Nova Playlist'),
-                ),
+              ),
+            ],
+          )
+        else
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            runSpacing: 12,
+            spacing: 12,
+            children: [
+              Text(
+                'Sua Biblioteca',
+                style: Theme.of(context).textTheme.headlineMedium,
+              ),
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: handleImportFiles,
+                    icon: const Icon(Icons.audio_file_rounded, size: 18),
+                    label: const Text('Importar Arquivos'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: handleImportFolder,
+                    icon: const Icon(Icons.create_new_folder_rounded, size: 18),
+                    label: const Text('Importar Pasta'),
+                  ),
+                  if (creds.isSpotifyConnected)
+                    OutlinedButton.icon(
+                      onPressed: handleSyncSpotify,
+                      icon: const Icon(
+                        Icons.graphic_eq_rounded,
+                        size: 18,
+                        color: Color(0xFF1DB954),
+                      ),
+                      label: const Text('Sincronizar Spotify'),
+                    ),
+                  OutlinedButton.icon(
+                    onPressed: handleImportPlaylist,
+                    icon: const Icon(Icons.cloud_download_rounded, size: 18),
+                    label: const Text('Importar Playlist'),
+                  ),
+                  FilledButton.icon(
+                    onPressed: () => showCreatePlaylistDialog(context, ref),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('Nova Playlist'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        SizedBox(height: isCompactMobile ? 12 : 18),
+        if (isCompactMobile)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (int i = 0; i < tabChips.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  tabChips[i],
+                ],
               ],
             ),
-          ],
-        ),
-        const SizedBox(height: 18),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            ChoiceChip(
-              label: Text('Playlists (${library.playlists.length})'),
-              selected: _tab == _LibraryTab.playlists,
-              onSelected: (_) => setState(() => _tab = _LibraryTab.playlists),
-            ),
-            ChoiceChip(
-              label: Text('Colaborativas (${collabState.playlists.length})'),
-              selected: _tab == _LibraryTab.collab,
-              onSelected: (_) {
-                setState(() {
-                  _tab = _LibraryTab.collab;
-                  _isReorderingPlaylists = false;
-                });
-                ref.read(collabPlaylistProvider.notifier).refresh();
-              },
-            ),
-            ChoiceChip(
-              label: Text('Curtidas (${library.likedTracks.length})'),
-              selected: _tab == _LibraryTab.liked,
-              onSelected: (_) => setState(() {
-                _tab = _LibraryTab.liked;
-                _isReorderingPlaylists = false;
-              }),
-            ),
-            ChoiceChip(
-              label: Text('Locais (${library.localTracks.length})'),
-              selected: _tab == _LibraryTab.local,
-              onSelected: (_) => setState(() {
-                _tab = _LibraryTab.local;
-                _isReorderingPlaylists = false;
-              }),
-            ),
-            ChoiceChip(
-              label: Text('Todas (${library.tracks.length})'),
-              selected: _tab == _LibraryTab.all,
-              onSelected: (_) => setState(() {
-                _tab = _LibraryTab.all;
-                _isReorderingPlaylists = false;
-              }),
-            ),
-            if (_tab == _LibraryTab.playlists && library.playlists.isNotEmpty)
-              _isReorderingPlaylists
-                  ? FilledButton.tonalIcon(
-                      onPressed: () =>
-                          setState(() => _isReorderingPlaylists = false),
-                      icon: const Icon(Icons.check_rounded, size: 18),
-                      label: const Text('Concluir ordem'),
-                    )
-                  : OutlinedButton.icon(
-                      onPressed: () {
-                        if (library.playlists.length < 2) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Crie pelo menos 2 playlists para alterar a ordem.',
+          )
+        else
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              ...tabChips,
+              if (_tab == _LibraryTab.playlists && library.playlists.isNotEmpty)
+                _isReorderingPlaylists
+                    ? FilledButton.tonalIcon(
+                        onPressed: () =>
+                            setState(() => _isReorderingPlaylists = false),
+                        icon: const Icon(Icons.check_rounded, size: 18),
+                        label: const Text('Concluir ordem'),
+                      )
+                    : OutlinedButton.icon(
+                        onPressed: () {
+                          if (library.playlists.length < 2) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Crie pelo menos 2 playlists para alterar a ordem.',
+                                ),
                               ),
-                            ),
-                          );
-                          return;
-                        }
-                        setState(() => _isReorderingPlaylists = true);
-                      },
-                      icon: const Icon(Icons.swap_vert_rounded, size: 18),
-                      label: const Text('Reordenar playlists'),
-                    ),
-          ],
-        ),
-        const SizedBox(height: 20),
+                            );
+                            return;
+                          }
+                          setState(() => _isReorderingPlaylists = true);
+                        },
+                        icon: const Icon(Icons.swap_vert_rounded, size: 18),
+                        label: const Text('Reordenar playlists'),
+                      ),
+            ],
+          ),
+        SizedBox(height: isCompactMobile ? 14 : 20),
       ],
     );
 
@@ -692,11 +855,13 @@ class _PlaylistDetailView extends ConsumerStatefulWidget {
     required this.playlist,
     required this.tracks,
     required this.onBack,
+    required this.onConvertedToCollab,
   });
 
   final PlaylistModel playlist;
   final List<Track> tracks;
   final VoidCallback onBack;
+  final ValueChanged<String> onConvertedToCollab;
 
   @override
   ConsumerState<_PlaylistDetailView> createState() =>
@@ -901,9 +1066,13 @@ class _PlaylistDetailViewState extends ConsumerState<_PlaylistDetailView> {
                               .create(
                                 name: playlist.name,
                                 description: playlist.description,
+                                coverImageUrl: playlist.coverImagePath,
                                 initialTracks: tracks,
                               );
-                          if (context.mounted && created != null) {
+                          if (created != null) {
+                            await ref
+                                .read(libraryControllerProvider.notifier)
+                                .deletePlaylist(playlist.id);
                             await Clipboard.setData(
                               ClipboardData(text: created.code),
                             );
@@ -911,11 +1080,12 @@ class _PlaylistDetailViewState extends ConsumerState<_PlaylistDetailView> {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
                                   content: Text(
-                                    'Playlist colaborativa criada! Código ${created.code} copiado.',
+                                    'Playlist convertida em colaborativa! Código ${created.code} copiado.',
                                   ),
                                 ),
                               );
                             }
+                            widget.onConvertedToCollab(created.code);
                           }
                         },
                         icon: const Icon(Icons.group_add_rounded, size: 18),
@@ -1432,9 +1602,14 @@ class _CollabPlaylistsSection extends ConsumerWidget {
               margin: const EdgeInsets.only(bottom: 10),
               child: ListTile(
                 onTap: () => onOpen(pl.code),
-                leading: CircleAvatar(
-                  backgroundColor: themeState.accent.withValues(alpha: 0.16),
-                  child: Icon(Icons.group_rounded, color: themeState.accent),
+                leading: _CollabCoverBox(
+                  coverSource: pl.coverImageUrl,
+                  fallbackArtworkUrl: pl.tracks.isNotEmpty
+                      ? pl.tracks.first.artworkUrl
+                      : null,
+                  accent: themeState.accent,
+                  size: 48,
+                  borderRadius: 12,
                 ),
                 title: Text(
                   pl.name,
@@ -1458,6 +1633,219 @@ class _CollabPlaylistsSection extends ConsumerWidget {
       ],
     );
   }
+}
+
+class _CollabCoverBox extends StatelessWidget {
+  const _CollabCoverBox({
+    required this.coverSource,
+    required this.accent,
+    this.fallbackArtworkUrl,
+    this.size = 48,
+    this.borderRadius = 12,
+  });
+
+  final String? coverSource;
+  final String? fallbackArtworkUrl;
+  final Color accent;
+  final double size;
+  final double borderRadius;
+
+  @override
+  Widget build(BuildContext context) {
+    final src = (coverSource ?? '').trim();
+    Widget? img;
+    if (src.startsWith('data:image/')) {
+      final comma = src.indexOf(',');
+      if (comma != -1) {
+        try {
+          final bytes = base64Decode(src.substring(comma + 1));
+          img = Image.memory(
+            bytes,
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => _placeholder(),
+          );
+        } catch (_) {}
+      }
+    } else if (src.startsWith('http://') || src.startsWith('https://')) {
+      img = Image.network(
+        src,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => _placeholder(),
+      );
+    } else if (src.isNotEmpty && File(src).existsSync()) {
+      img = Image.file(
+        File(src),
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => _placeholder(),
+      );
+    } else if ((fallbackArtworkUrl ?? '').trim().startsWith('http')) {
+      img = Image.network(
+        fallbackArtworkUrl!.trim(),
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => _placeholder(),
+      );
+    }
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(borderRadius),
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: img ?? _placeholder(),
+      ),
+    );
+  }
+
+  Widget _placeholder() {
+    return Container(
+      color: accent.withValues(alpha: 0.16),
+      alignment: Alignment.center,
+      child: Icon(
+        Icons.group_rounded,
+        color: accent,
+        size: size * 0.48,
+      ),
+    );
+  }
+}
+
+Future<void> _showEditCollabDialog(
+  BuildContext context,
+  WidgetRef ref,
+  CollabPlaylist playlist,
+) async {
+  final nameCtrl = TextEditingController(text: playlist.name);
+  final descCtrl = TextEditingController(text: playlist.description);
+  String? selectedCover = playlist.coverImageUrl;
+  bool clearCover = false;
+  bool saving = false;
+  final accent = ref.read(zynkThemeProvider).accent;
+
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) {
+      return StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          return AlertDialog(
+            title: const Text('Editar Playlist Colaborativa'),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      _CollabCoverBox(
+                        coverSource: clearCover ? null : selectedCover,
+                        fallbackArtworkUrl: playlist.tracks.isNotEmpty
+                            ? playlist.tracks.first.artworkUrl
+                            : null,
+                        accent: accent,
+                        size: 84,
+                        borderRadius: 14,
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            FilledButton.tonalIcon(
+                              onPressed: saving
+                                  ? null
+                                  : () async {
+                                      final picked = await ref
+                                          .read(
+                                            libraryControllerProvider.notifier,
+                                          )
+                                          .pickPlaylistCoverImage();
+                                      if (picked != null) {
+                                        setDialogState(() {
+                                          selectedCover = picked;
+                                          clearCover = false;
+                                        });
+                                      }
+                                    },
+                              icon: const Icon(Icons.image_rounded, size: 18),
+                              label: const Text('Escolher Foto'),
+                            ),
+                            if ((selectedCover ?? '').isNotEmpty &&
+                                !clearCover) ...[
+                              const SizedBox(height: 6),
+                              TextButton.icon(
+                                onPressed: saving
+                                    ? null
+                                    : () => setDialogState(() {
+                                          selectedCover = null;
+                                          clearCover = true;
+                                        }),
+                                icon: const Icon(
+                                  Icons.restore_rounded,
+                                  size: 16,
+                                ),
+                                label: const Text('Remover foto'),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Nome da playlist',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: descCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Descrição (opcional)',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        final newName = nameCtrl.text.trim();
+                        if (newName.isEmpty) return;
+                        setDialogState(() => saving = true);
+                        await ref
+                            .read(collabPlaylistProvider.notifier)
+                            .updateMeta(
+                              playlist.code,
+                              name: newName,
+                              description: descCtrl.text.trim(),
+                              coverImageUrl: clearCover ? null : selectedCover,
+                              clearCover: clearCover,
+                            );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      },
+                child: Text(saving ? 'Salvando...' : 'Salvar'),
+              ),
+            ],
+          );
+        },
+      );
+    },
+  );
 }
 
 class _CollabPlaylistDetailView extends ConsumerWidget {
@@ -1500,71 +1888,124 @@ class _CollabPlaylistDetailView extends ConsumerWidget {
             ),
             border: Border.all(color: themeState.accent.withValues(alpha: 0.35)),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Wrap(
+            spacing: 20,
+            runSpacing: 16,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text(
-                'PLAYLIST COLABORATIVA • ${playlist.code}',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.4,
-                  color: themeState.accent,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                playlist.name,
-                style: Theme.of(context).textTheme.headlineMedium,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Criada por ${playlist.ownerName} • ${playlist.memberIds.length} participante(s) • ${tracks.length} faixas',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 10,
-                runSpacing: 8,
-                children: [
-                  FilledButton.icon(
-                    onPressed: tracks.isEmpty
-                        ? null
-                        : () => ref
-                            .read(playerControllerProvider.notifier)
-                            .playTrack(tracks.first, contextQueue: tracks),
-                    icon: const Icon(Icons.play_arrow_rounded),
-                    label: const Text('Tocar'),
-                  ),
-                  FilledButton.tonalIcon(
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: playlist.code));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'Código ${playlist.code} copiado! Mande para seus amigos.',
+              Tooltip(
+                message: 'Clique para alterar a foto da playlist colaborativa',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(18),
+                  onTap: () => _showEditCollabDialog(context, ref, playlist),
+                  child: Stack(
+                    children: [
+                      _CollabCoverBox(
+                        coverSource: playlist.coverImageUrl,
+                        fallbackArtworkUrl: tracks.isNotEmpty
+                            ? tracks.first.artworkUrl
+                            : null,
+                        accent: themeState.accent,
+                        size: 120,
+                        borderRadius: 18,
+                      ),
+                      Positioned(
+                        right: 6,
+                        bottom: 6,
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.68),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.photo_camera_rounded,
+                            size: 16,
+                            color: Colors.white,
                           ),
                         ),
-                      );
-                    },
-                    icon: const Icon(Icons.copy_rounded, size: 17),
-                    label: Text('Copiar ${playlist.code}'),
+                      ),
+                    ],
                   ),
-                  OutlinedButton.icon(
-                    onPressed: () =>
-                        ref.read(collabPlaylistProvider.notifier).refresh(),
-                    icon: const Icon(Icons.refresh_rounded, size: 17),
-                    label: const Text('Atualizar'),
+                ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'PLAYLIST COLABORATIVA • ${playlist.code}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.4,
+                      color: themeState.preset.textSecondary,
+                    ),
                   ),
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      await ref
-                          .read(collabPlaylistProvider.notifier)
-                          .leaveOrDelete(playlist.code);
-                      onBack();
-                    },
-                    icon: const Icon(Icons.exit_to_app_rounded, size: 17),
-                    label: const Text('Sair / Excluir'),
+                  const SizedBox(height: 6),
+                  Text(
+                    playlist.name,
+                    style: Theme.of(context).textTheme.headlineMedium,
+                  ),
+                  if (playlist.description.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(playlist.description),
+                  ],
+                  const SizedBox(height: 4),
+                  Text(
+                    'Criada por ${playlist.ownerName} • ${playlist.memberIds.length} participante(s) • ${tracks.length} faixas',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: tracks.isEmpty
+                            ? null
+                            : () => ref
+                                .read(playerControllerProvider.notifier)
+                                .playTrack(tracks.first, contextQueue: tracks),
+                        icon: const Icon(Icons.play_arrow_rounded),
+                        label: const Text('Tocar'),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(text: playlist.code));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Código ${playlist.code} copiado! Mande para seus amigos.',
+                              ),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.copy_rounded, size: 17),
+                        label: Text('Copiar ${playlist.code}'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            _showEditCollabDialog(context, ref, playlist),
+                        icon: const Icon(Icons.edit_rounded, size: 17),
+                        label: const Text('Editar'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            ref.read(collabPlaylistProvider.notifier).refresh(),
+                        icon: const Icon(Icons.refresh_rounded, size: 17),
+                        label: const Text('Atualizar'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          await ref
+                              .read(collabPlaylistProvider.notifier)
+                              .leaveOrDelete(playlist.code);
+                          onBack();
+                        },
+                        icon: const Icon(Icons.exit_to_app_rounded, size: 17),
+                        label: const Text('Sair / Excluir'),
+                      ),
+                    ],
                   ),
                 ],
               ),
