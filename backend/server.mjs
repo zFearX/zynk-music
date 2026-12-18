@@ -4086,19 +4086,6 @@ const server = http.createServer(async (req, res) => {
         });
         room.version += 1;
         room.updatedAt = Date.now();
-        const prevHost = room.memberMap.get(requesterId);
-        notificationsMod
-          .createNotification({
-            recipientId: target.id,
-            type: 'jam_host',
-            actorId: requesterId,
-            actorName: prevHost?.name || 'Anfitrião',
-            actorPhotoUrl: prevHost?.photoUrl || null,
-            title: 'Controle da Zynk Jam',
-            body: `${prevHost?.name || 'O anfitrião'} passou o controle de Host da sala ${room.code} para você.`,
-            targetRoute: '/home',
-          })
-          .catch(() => {});
         sendJson(res, 200, serializeJamRoom(room));
         return;
       }
