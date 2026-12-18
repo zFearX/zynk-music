@@ -101,6 +101,8 @@ class JamController extends Notifier<JamState> {
   int _lastAppliedSharedQueueCount = 0;
   String? _lastSyncedTrackId;
   DateTime? _lastSeekAt;
+  bool _isSyncInFlight = false;
+  int _consecutive404Count = 0;
 
   @override
   JamState build() {
@@ -192,6 +194,7 @@ class JamController extends Notifier<JamState> {
       }
 
       _lastAppliedSharedQueueCount = 0;
+      _consecutive404Count = 0;
       state = JamState(
         roomCode: data['code'] as String,
         memberId: myId,
@@ -254,6 +257,7 @@ class JamController extends Notifier<JamState> {
           .map((e) => _trackFromJson(e as Map<String, dynamic>))
           .toList();
 
+      _consecutive404Count = 0;
       state = JamState(
         roomCode: data['code'] as String,
         memberId: myId,
@@ -333,6 +337,8 @@ class JamController extends Notifier<JamState> {
     final memberId = state.memberId;
     state = const JamState();
     _lastSyncedTrackId = null;
+    _consecutive404Count = 0;
+    _isSyncInFlight = false;
 
     if (code != null && code.isNotEmpty) {
       final baseUrl = ref.read(backendUrlProvider);
@@ -354,7 +360,8 @@ class JamController extends Notifier<JamState> {
   }
 
   Future<void> _tickSync() async {
-    if (!state.isInRoom) return;
+    if (!state.isInRoom || _isSyncInFlight) return;
+    _isSyncInFlight = true;
     final baseUrl = ref.read(backendUrlProvider);
     final code = state.roomCode!;
     final user = ref.read(authControllerProvider).user;
@@ -364,21 +371,24 @@ class JamController extends Notifier<JamState> {
     try {
       if (state.isHost) {
         final player = ref.read(playerControllerProvider);
-        final resp = await http.post(
-          Uri.parse('$baseUrl/api/jam/$code/state'),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'memberId': state.memberId,
-            'userName': myName,
-            'photoUrl': myPhoto,
-            'currentTrack': player.currentTrack != null
-                ? _trackToJson(player.currentTrack!)
-                : null,
-            'isPlaying': player.isPlaying,
-            'positionMs': player.position.inMilliseconds,
-          }),
-        );
+        final resp = await http
+            .post(
+              Uri.parse('$baseUrl/api/jam/$code/state'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'memberId': state.memberId,
+                'userName': myName,
+                'photoUrl': myPhoto,
+                'currentTrack': player.currentTrack != null
+                    ? _trackToJson(player.currentTrack!)
+                    : null,
+                'isPlaying': player.isPlaying,
+                'positionMs': player.position.inMilliseconds,
+              }),
+            )
+            .timeout(const Duration(seconds: 10));
         if (resp.statusCode == 200) {
+          _consecutive404Count = 0;
           final data = jsonDecode(resp.body) as Map<String, dynamic>;
           final queue = ((data['sharedQueue'] as List<dynamic>?) ?? [])
               .map((e) => _trackFromJson(e as Map<String, dynamic>))
@@ -398,24 +408,37 @@ class JamController extends Notifier<JamState> {
             members: _parseMembers(data),
             sharedQueue: queue,
           );
+        } else if (resp.statusCode == 404) {
+          final closed = _isExplicitlyClosed(resp.body);
+          _consecutive404Count += 1;
+          if (closed || _consecutive404Count >= 4) {
+            await leaveRoom();
+            return;
+          }
         }
       } else {
-        // Send heartbeat with memberId + live name + live photo so if user closes
-        // the app without clicking "Sair", server prunes them automatically in 12s!
-        final resp = await http.post(
-          Uri.parse('$baseUrl/api/jam/$code/sync'),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'memberId': state.memberId,
-            'userName': myName,
-            'photoUrl': myPhoto,
-          }),
-        );
+        final resp = await http
+            .post(
+              Uri.parse('$baseUrl/api/jam/$code/sync'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'memberId': state.memberId,
+                'userName': myName,
+                'photoUrl': myPhoto,
+              }),
+            )
+            .timeout(const Duration(seconds: 10));
         if (resp.statusCode == 404) {
-          await leaveRoom();
+          final closed = _isExplicitlyClosed(resp.body);
+          _consecutive404Count += 1;
+          if (closed || _consecutive404Count >= 4) {
+            await leaveRoom();
+            return;
+          }
           return;
         }
         if (resp.statusCode == 200) {
+          _consecutive404Count = 0;
           final data = jsonDecode(resp.body) as Map<String, dynamic>;
           final queue = ((data['sharedQueue'] as List<dynamic>?) ?? [])
               .map((e) => _trackFromJson(e as Map<String, dynamic>))
@@ -433,7 +456,20 @@ class JamController extends Notifier<JamState> {
           }
         }
       }
-    } catch (_) {}
+    } catch (_) {
+      // Transient network errors / sleep wakeups should never kick the user out.
+    } finally {
+      _isSyncInFlight = false;
+    }
+  }
+
+  bool _isExplicitlyClosed(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      return decoded is Map<String, dynamic> && decoded['closed'] == true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> _applyRemoteHostState(Map<String, dynamic> data) async {

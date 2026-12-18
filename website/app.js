@@ -275,5 +275,22 @@
     applyReleases(FALLBACK_RELEASES);
   }
 
+  function sendSiteMetricPing() {
+    try {
+      let cid = localStorage.getItem('zynk_cid_v1');
+      if (!cid) {
+        cid = 'web_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+        localStorage.setItem('zynk_cid_v1', cid);
+      }
+      fetch('/api/metrics/ping', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clientId: cid, platform: 'website', appVersion: 'site' }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch (_) {}
+  }
+
   loadReleases();
+  sendSiteMetricPing();
 })();

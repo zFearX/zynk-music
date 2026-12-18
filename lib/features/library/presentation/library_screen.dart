@@ -82,8 +82,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       }
     }
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(24, 20, 24, 120),
+    final libraryHeader = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Wrap(
           alignment: WrapAlignment.spaceBetween,
@@ -263,19 +263,31 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           ],
         ),
         const SizedBox(height: 20),
+      ],
+    );
+
+    if (_tab == _LibraryTab.playlists &&
+        _isReorderingPlaylists &&
+        library.playlists.length > 1) {
+      return _ReorderablePlaylistsList(
+        header: libraryHeader,
+        playlists: library.playlists,
+        onOpen: (id) => setState(() {
+          _isReorderingPlaylists = false;
+          _openPlaylistId = id;
+        }),
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 120),
+      children: [
+        libraryHeader,
         if (_tab == _LibraryTab.playlists)
-          _isReorderingPlaylists && library.playlists.length > 1
-              ? _ReorderablePlaylistsList(
-                  playlists: library.playlists,
-                  onOpen: (id) => setState(() {
-                    _isReorderingPlaylists = false;
-                    _openPlaylistId = id;
-                  }),
-                )
-              : _PlaylistsGrid(
-                  playlists: library.playlists,
-                  onOpen: (id) => setState(() => _openPlaylistId = id),
-                )
+          _PlaylistsGrid(
+            playlists: library.playlists,
+            onOpen: (id) => setState(() => _openPlaylistId = id),
+          )
         else if (_tab == _LibraryTab.collab)
           _CollabPlaylistsSection(
             playlists: collabState.playlists,
@@ -450,10 +462,12 @@ class _PlaylistsGrid extends ConsumerWidget {
 
 class _ReorderablePlaylistsList extends ConsumerWidget {
   const _ReorderablePlaylistsList({
+    required this.header,
     required this.playlists,
     required this.onOpen,
   });
 
+  final Widget header;
   final List<PlaylistModel> playlists;
   final ValueChanged<String> onOpen;
 
@@ -462,81 +476,82 @@ class _ReorderablePlaylistsList extends ConsumerWidget {
     final library = ref.watch(libraryControllerProvider);
     final notifier = ref.read(libraryControllerProvider.notifier);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 10, left: 4),
-          child: Text(
-            'Arraste pelo ícone ≡ ou use as setas para mudar a ordem das suas playlists.',
-            style: Theme.of(context).textTheme.bodySmall,
+    return ReorderableListView.builder(
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 120),
+      autoScrollerVelocityScalar: 50,
+      buildDefaultDragHandles: false,
+      header: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          header,
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10, left: 4),
+            child: Text(
+              'Arraste pelo ícone ≡ ou use as setas para mudar a ordem das suas playlists.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           ),
-        ),
-        ReorderableListView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          buildDefaultDragHandles: false,
-          itemCount: playlists.length,
-          onReorderItem: (oldIndex, newIndex) =>
-              notifier.reorderPlaylists(oldIndex, newIndex),
-          itemBuilder: (context, index) {
-            final pl = playlists[index];
-            final plTracks = library.tracksForPlaylist(pl);
-            return Card(
-              key: ValueKey('pl_order_${pl.id}'),
-              margin: const EdgeInsets.symmetric(vertical: 4),
-              child: ListTile(
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 4,
+        ],
+      ),
+      itemCount: playlists.length,
+      onReorderItem: (oldIndex, newIndex) =>
+          notifier.reorderPlaylists(oldIndex, newIndex),
+      itemBuilder: (context, index) {
+        final pl = playlists[index];
+        final plTracks = library.tracksForPlaylist(pl);
+        return Card(
+          key: ValueKey('pl_order_${pl.id}'),
+          margin: const EdgeInsets.symmetric(vertical: 4),
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 4,
+            ),
+            leading: PlaylistCover(
+              playlist: pl,
+              tracks: plTracks,
+              width: 46,
+              height: 46,
+              borderRadius: 12,
+              iconSize: 22,
+            ),
+            title: Text(
+              pl.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            subtitle: Text('${pl.trackIds.length} músicas'),
+            onTap: () => onOpen(pl.id),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: 'Mover para cima',
+                  icon: const Icon(Icons.keyboard_arrow_up_rounded),
+                  onPressed: index == 0
+                      ? null
+                      : () => notifier.reorderPlaylists(index, index - 1),
                 ),
-                leading: PlaylistCover(
-                  playlist: pl,
-                  tracks: plTracks,
-                  width: 46,
-                  height: 46,
-                  borderRadius: 12,
-                  iconSize: 22,
+                IconButton(
+                  tooltip: 'Mover para baixo',
+                  icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                  onPressed: index == playlists.length - 1
+                      ? null
+                      : () => notifier.reorderPlaylists(index, index + 1),
                 ),
-                title: Text(
-                  pl.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ReorderableDragStartListener(
+                  index: index,
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6),
+                    child: Icon(Icons.drag_handle_rounded, size: 22),
+                  ),
                 ),
-                subtitle: Text('${pl.trackIds.length} músicas'),
-                onTap: () => onOpen(pl.id),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      tooltip: 'Mover para cima',
-                      icon: const Icon(Icons.keyboard_arrow_up_rounded),
-                      onPressed: index == 0
-                          ? null
-                          : () => notifier.reorderPlaylists(index, index - 1),
-                    ),
-                    IconButton(
-                      tooltip: 'Mover para baixo',
-                      icon: const Icon(Icons.keyboard_arrow_down_rounded),
-                      onPressed: index == playlists.length - 1
-                          ? null
-                          : () => notifier.reorderPlaylists(index, index + 1),
-                    ),
-                    ReorderableDragStartListener(
-                      index: index,
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 6),
-                        child: Icon(Icons.drag_handle_rounded, size: 22),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
-      ],
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -762,8 +777,8 @@ class _PlaylistDetailViewState extends ConsumerState<_PlaylistDetailView> {
     final bannerAccent = _extractedBannerColor ?? themeState.accent;
     final totalMs = tracks.fold<int>(0, (sum, t) => sum + t.durationMs);
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 120),
+    final playlistHeader = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Align(
           alignment: Alignment.centerLeft,
@@ -930,16 +945,7 @@ class _PlaylistDetailViewState extends ConsumerState<_PlaylistDetailView> {
           ),
         ),
         const SizedBox(height: 20),
-        if (tracks.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 32),
-            child: Center(
-              child: Text(
-                'Playlist vazia. Use o menu de qualquer música para adicionar aqui.',
-              ),
-            ),
-          )
-        else ...[
+        if (tracks.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: 8, left: 6),
             child: Text(
@@ -947,176 +953,194 @@ class _PlaylistDetailViewState extends ConsumerState<_PlaylistDetailView> {
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
-          ReorderableListView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            buildDefaultDragHandles: false,
-            itemCount: tracks.length,
-            onReorderItem: (oldIndex, newIndex) => ref
-                .read(libraryControllerProvider.notifier)
-                .reorderPlaylistTracks(playlist.id, oldIndex, newIndex),
-            itemBuilder: (context, i) {
-              final track = tracks[i];
-              final isCurrent = playingInfo.$1 == track.id;
-              final isPlayingNow = isCurrent && playingInfo.$2;
-              final accent = themeState.accent;
+      ],
+    );
 
-              return Container(
-                key: ValueKey('pl_${playlist.id}_${track.id}_$i'),
-                margin: const EdgeInsets.symmetric(vertical: 2),
-                decoration: isCurrent
-                    ? BoxDecoration(
-                        color: accent.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: accent.withValues(alpha: 0.45),
-                        ),
-                      )
-                    : null,
-                child: TrackContextMenuRegion(
-                  track: track,
-                  contextQueue: tracks,
-                  playlistId: playlist.id,
-                  child: ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                  leading: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                        width: 26,
-                        child: isCurrent
-                            ? Icon(
-                                isPlayingNow
-                                    ? Icons.graphic_eq_rounded
-                                    : Icons.pause_rounded,
-                                size: 20,
-                                color: accent,
-                              )
-                            : Text(
-                                '${i + 1}',
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                      ),
-                      const SizedBox(width: 8),
-                      TrackArtwork(track: track, size: 46, showSourceDot: true),
-                    ],
-                  ),
-                  title: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          track.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontWeight:
-                                isCurrent ? FontWeight.w800 : FontWeight.w600,
-                            color: isCurrent ? accent : null,
-                          ),
-                        ),
-                      ),
-                      if (isCurrent) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: accent.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            isPlayingNow ? 'Tocando' : 'Pausada',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
-                              color: accent,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  subtitle: Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          track.artist,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      SourceBadge(source: track.source, compact: true),
-                    ],
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (MediaQuery.sizeOf(context).width >= 520)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 4),
-                          child: Text(
-                            formatDuration(track.duration),
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ),
-                      IconButton(
-                        tooltip: 'Remover da playlist',
-                        visualDensity: VisualDensity.compact,
-                        icon: const Icon(
-                          Icons.remove_circle_outline_rounded,
-                          size: 20,
-                        ),
-                        onPressed: () async {
-                          await ref
-                              .read(libraryControllerProvider.notifier)
-                              .removeTrackFromPlaylist(playlist.id, track.id);
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  '"${track.title}" removida da playlist.',
-                                ),
-                              ),
-                            );
-                          }
-                        },
-                      ),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.more_vert_rounded, size: 20),
-                        onPressed: () => showTrackActionSheet(
-                          context,
-                          ref,
-                          track,
-                          contextQueue: tracks,
-                          playlistId: playlist.id,
-                        ),
-                      ),
-                      ReorderableDragStartListener(
-                        index: i,
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 6),
-                          child: Icon(Icons.drag_handle_rounded, size: 20),
-                        ),
-                      ),
-                    ],
-                  ),
-                  onTap: () => ref
-                      .read(playerControllerProvider.notifier)
-                      .playTrack(track, contextQueue: tracks),
-                ),
-                ),
-              );
-            },
+    if (tracks.isEmpty) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 120),
+        children: [
+          playlistHeader,
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 32),
+            child: Center(
+              child: Text(
+                'Playlist vazia. Use o menu de qualquer música para adicionar aqui.',
+              ),
+            ),
           ),
         ],
-      ],
+      );
+    }
+
+    return ReorderableListView.builder(
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 120),
+      autoScrollerVelocityScalar: 50,
+      buildDefaultDragHandles: false,
+      header: playlistHeader,
+      itemCount: tracks.length,
+      onReorderItem: (oldIndex, newIndex) => ref
+          .read(libraryControllerProvider.notifier)
+          .reorderPlaylistTracks(playlist.id, oldIndex, newIndex),
+      itemBuilder: (context, i) {
+        final track = tracks[i];
+        final isCurrent = playingInfo.$1 == track.id;
+        final isPlayingNow = isCurrent && playingInfo.$2;
+        final accent = themeState.accent;
+
+        return Container(
+          key: ValueKey('pl_${playlist.id}_${track.id}_$i'),
+          margin: const EdgeInsets.symmetric(vertical: 2),
+          decoration: isCurrent
+              ? BoxDecoration(
+                  color: accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: accent.withValues(alpha: 0.45),
+                  ),
+                )
+              : null,
+          child: TrackContextMenuRegion(
+            track: track,
+            contextQueue: tracks,
+            playlistId: playlist.id,
+            child: ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+              leading: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 26,
+                    child: isCurrent
+                        ? Icon(
+                            isPlayingNow
+                                ? Icons.graphic_eq_rounded
+                                : Icons.pause_rounded,
+                            size: 20,
+                            color: accent,
+                          )
+                        : Text(
+                            '${i + 1}',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                  ),
+                  const SizedBox(width: 8),
+                  TrackArtwork(track: track, size: 46, showSourceDot: true),
+                ],
+              ),
+              title: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      track.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight:
+                            isCurrent ? FontWeight.w800 : FontWeight.w600,
+                        color: isCurrent ? accent : null,
+                      ),
+                    ),
+                  ),
+                  if (isCurrent) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        isPlayingNow ? 'Tocando' : 'Pausada',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          color: accent,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              subtitle: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      track.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  SourceBadge(source: track.source, compact: true),
+                ],
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (MediaQuery.sizeOf(context).width >= 520)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: Text(
+                        formatDuration(track.duration),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  IconButton(
+                    tooltip: 'Remover da playlist',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(
+                      Icons.remove_circle_outline_rounded,
+                      size: 20,
+                    ),
+                    onPressed: () async {
+                      await ref
+                          .read(libraryControllerProvider.notifier)
+                          .removeTrackFromPlaylist(playlist.id, track.id);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              '"${track.title}" removida da playlist.',
+                            ),
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.more_vert_rounded, size: 20),
+                    onPressed: () => showTrackActionSheet(
+                      context,
+                      ref,
+                      track,
+                      contextQueue: tracks,
+                      playlistId: playlist.id,
+                    ),
+                  ),
+                  ReorderableDragStartListener(
+                    index: i,
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 6),
+                      child: Icon(Icons.drag_handle_rounded, size: 20),
+                    ),
+                  ),
+                ],
+              ),
+              onTap: () => ref
+                  .read(playerControllerProvider.notifier)
+                  .playTrack(track, contextQueue: tracks),
+            ),
+          ),
+        );
+      },
     );
   }
 }

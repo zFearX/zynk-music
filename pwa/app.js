@@ -1042,6 +1042,12 @@
     renderHome();
     renderLibrary();
     scheduleCloudUpload();
+    requestAnimationFrame(() => {
+      const movedRow = document.querySelector(`#pl-detail-tracks .track-row[data-track-id="${CSS.escape(moved)}"]`);
+      if (movedRow) {
+        movedRow.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    });
   }
 
   function renderAllListsHighlight() {
@@ -2256,19 +2262,61 @@
   }
 
   function enterJamState(room, isHost, user) {
-    state.jam = { code: room.code, isHost, user, room };
+    state.jam = { code: room.code, isHost, user, room, miss404: 0 };
     renderJamUi();
     clearInterval(state.jamPollTimer);
     state.jamPollTimer = setInterval(pollJamRoom, 3500);
   }
 
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && state.jam) {
+      pollJamRoom();
+    }
+  });
+
   async function pollJamRoom() {
     if (!state.jam) return;
     const { code, user } = state.jam;
     try {
-      const q = new URLSearchParams({ memberId: user.id, userName: user.displayName });
-      const resp = await fetch(`/api/jam/${encodeURIComponent(code)}?${q}`);
+      const resp = state.jam.isHost
+        ? await fetch(`/api/jam/${encodeURIComponent(code)}/state`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              memberId: user.id,
+              userName: user.displayName,
+              photoUrl: user.photoUrl || null,
+              currentTrack: state.currentTrack,
+              isPlaying: state.isPlaying,
+              positionMs: Math.round(state.positionSec * 1000),
+            }),
+          })
+        : await fetch(`/api/jam/${encodeURIComponent(code)}/sync`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              memberId: user.id,
+              userName: user.displayName,
+              photoUrl: user.photoUrl || null,
+            }),
+          });
+      if (resp.status === 404) {
+        let closed = false;
+        try {
+          const err = await resp.json();
+          closed = err?.closed === true;
+        } catch {}
+        state.jam.miss404 = (state.jam.miss404 || 0) + 1;
+        if (closed || state.jam.miss404 >= 4) {
+          clearInterval(state.jamPollTimer);
+          state.jam = null;
+          renderJamUi();
+          toast('A sala Zynk Jam foi encerrada.');
+        }
+        return;
+      }
       if (!resp.ok) return;
+      state.jam.miss404 = 0;
       const room = await resp.json();
       state.jam.room = room;
       state.jam.isHost = room.hostId === user.id;
@@ -2304,6 +2352,8 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           memberId: state.jam.user.id,
+          userName: state.jam.user.displayName,
+          photoUrl: state.jam.user.photoUrl || null,
           currentTrack: state.currentTrack,
           isPlaying: state.isPlaying,
           positionMs: Math.round(state.positionSec * 1000),
@@ -2852,6 +2902,29 @@
   document.getElementById('close-add-pl-modal').addEventListener('click', () => { addPlModal.hidden = true; });
   addPlModal.addEventListener('click', (e) => { if (e.target === addPlModal) addPlModal.hidden = true; });
 
+  function sendPwaMetricPing() {
+    try {
+      let cid = localStorage.getItem('zynk_cid_v1');
+      if (!cid) {
+        cid = 'pwa_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+        localStorage.setItem('zynk_cid_v1', cid);
+      }
+      const isIosDevice = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+      fetch('/api/metrics/ping', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          clientId: cid,
+          platform: isIosDevice ? 'ios-web' : 'web-app',
+          appVersion: '1.4.0',
+          userId: state.user?.id || null,
+          displayName: state.user?.displayName || null,
+        }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch (_) {}
+  }
+
   // --- BOOT ---
   updatePlayButtons();
   updateLikeButton();
@@ -2872,5 +2945,9 @@
       refreshFriendsActivity();
       loadCollabPlaylists();
     }
+    sendPwaMetricPing();
   });
+  setInterval(() => {
+    if (document.visibilityState === 'visible') sendPwaMetricPing();
+  }, 180000);
 })();

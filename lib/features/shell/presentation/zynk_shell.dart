@@ -1,8 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io' show Platform;
+import 'dart:math' show Random;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../app/theme/theme_presets.dart';
 import '../../../app/theme/zynk_theme.dart';
@@ -50,6 +54,7 @@ class _ZynkShellState extends ConsumerState<ZynkShell>
     with WidgetsBindingObserver {
   bool _isInPipMode = false;
   Timer? _cloudSyncTimer;
+  Timer? _metricsPingTimer;
 
   @override
   void initState() {
@@ -59,8 +64,13 @@ class _ZynkShellState extends ConsumerState<ZynkShell>
       const Duration(seconds: 45),
       (_) => _pullCloudUpdatesIfNewer(),
     );
+    _metricsPingTimer = Timer.periodic(
+      const Duration(minutes: 3),
+      (_) => _sendAppMetricPing(),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(socialProfileProvider.notifier).syncMyPublicProfile();
+      _sendAppMetricPing();
     });
     AndroidPlaybackBridge.bindCallbacks(
       onMediaAction: (action) {
@@ -88,6 +98,7 @@ class _ZynkShellState extends ConsumerState<ZynkShell>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _cloudSyncTimer?.cancel();
+    _metricsPingTimer?.cancel();
     super.dispose();
   }
 
@@ -95,7 +106,43 @@ class _ZynkShellState extends ConsumerState<ZynkShell>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _pullCloudUpdatesIfNewer();
+      _sendAppMetricPing();
     }
+  }
+
+  Future<void> _sendAppMetricPing() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      var cid = prefs.getString('zynk_device_cid_v1');
+      if (cid == null || cid.isEmpty) {
+        final r = Random();
+        cid =
+            'app_${DateTime.now().millisecondsSinceEpoch}_${r.nextInt(999999)}';
+        await prefs.setString('zynk_device_cid_v1', cid);
+      }
+      final baseUrl = ref.read(backendUrlProvider);
+      final user = ref.read(authControllerProvider).user;
+      final platform = Platform.isWindows
+          ? 'windows'
+          : Platform.isAndroid
+              ? 'android'
+              : Platform.isIOS
+                  ? 'ios'
+                  : 'other';
+      await http
+          .post(
+            Uri.parse('$baseUrl/api/metrics/ping'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'clientId': cid,
+              'platform': platform,
+              'appVersion': kCurrentAppVersion,
+              'userId': user?.id,
+              'displayName': user?.displayName,
+            }),
+          )
+          .timeout(const Duration(seconds: 6));
+    } catch (_) {}
   }
 
   Future<void> _pullCloudUpdatesIfNewer() async {

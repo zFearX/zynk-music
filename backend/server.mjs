@@ -4,6 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createMp3DownloadHandler } from './mp3-download.mjs';
+import { createAdminStatsModule } from './admin-stats.mjs';
 
 const handleMp3Download = createMp3DownloadHandler();
 
@@ -40,6 +41,7 @@ const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
 const GOOGLE_CLIENT_SECRET = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
 const SUPABASE_ANON_KEY = (process.env.SUPABASE_ANON_KEY || '').trim();
+const ADMIN_STATS_KEY = (process.env.ADMIN_STATS_KEY || '').trim();
 const APP_LATEST_VERSION = (process.env.APP_LATEST_VERSION || '1.4.0').trim();
 const APP_LATEST_BUILD = Number(process.env.APP_LATEST_BUILD || 9);
 const APP_WINDOWS_URL = (process.env.APP_WINDOWS_URL || '').trim();
@@ -48,7 +50,7 @@ const APP_RELEASE_NOTES = (process.env.APP_RELEASE_NOTES || 'Zynk Music pronto p
 const GITHUB_REPO = (process.env.GITHUB_REPO || 'zFearX/zynk-music').trim();
 const WEBSITE_DIR = path.join(__dirname, '..', 'website');
 const PWA_DIR = path.join(__dirname, '..', 'pwa');
-const PWA_BUILD_REV = '11'; // Bump to trigger Render deploy when only pwa/website changes
+const PWA_BUILD_REV = '12'; // Bump to trigger Render deploy when only pwa/website changes
 const ICON_FILE = path.join(__dirname, '..', 'assets', 'icon', 'zynk_icon.png');
 let githubReleaseCache = null;
 let githubReleasesListCache = null;
@@ -63,6 +65,7 @@ const resolveCache = new Map();
 const artistCache = new Map();
 const lyricsCache = new Map();
 const jamRooms = new Map();
+const closedJamCodes = new Map(); // code -> closedAtMs (distinguishes explicit /leave from server restart)
 const googleAuthSessions = new Map();
 const blockedVideoIds = new Set();
 let ytSearchApiExhaustedUntil = 0;
@@ -2104,15 +2107,24 @@ function generateJamCode() {
 }
 
 function cleanupStaleJamRooms() {
-  const cutoff = Date.now() - 1000 * 60 * 60 * 4; // 4 hours
+  const now = Date.now();
+  const cutoff = now - 1000 * 60 * 60 * 4; // 4 hours of real inactivity
   for (const [code, room] of jamRooms.entries()) {
     if (room.updatedAt < cutoff) {
       jamRooms.delete(code);
     }
   }
+  const closedCutoff = now - 1000 * 60 * 30; // keep explicit-close tombstones for 30 min
+  for (const [code, closedAt] of closedJamCodes.entries()) {
+    if (closedAt < closedCutoff) {
+      closedJamCodes.delete(code);
+    }
+  }
 }
 
-const JAM_MEMBER_TIMEOUT_MS = 12000; // Auto-remove members 12s after closing app
+// Keep paused/backgrounded listeners & hosts connected for 30 min without
+// dropping them when the OS suspends timers while music is paused.
+const JAM_MEMBER_TIMEOUT_MS = 1000 * 60 * 30;
 
 function pruneInactiveJamMembers(room) {
   const now = Date.now();
@@ -2124,7 +2136,9 @@ function pruneInactiveJamMembers(room) {
     }
   }
   // If host dropped out and another member is still active, promote next member
-  if (room.memberMap.size > 0 && !room.memberMap.has(room.hostId)) {
+  // (skip promotion briefly while recovering a room after server restart so original host reclaims it)
+  const isRecovering = room.recoveringUntilMs && now < room.recoveringUntilMs;
+  if (!isRecovering && room.memberMap.size > 0 && !room.memberMap.has(room.hostId)) {
     const nextHost = room.memberMap.values().next().value;
     if (nextHost) {
       room.hostId = nextHost.id;
@@ -2298,6 +2312,38 @@ function sendJson(res, statusCode, payload) {
   res.end(JSON.stringify(payload));
 }
 
+const adminStats = createAdminStatsModule({
+  adminKey: ADMIN_STATS_KEY,
+  supabaseUrl: SUPABASE_URL,
+  supabaseAnonKey: SUPABASE_ANON_KEY,
+  githubRepo: GITHUB_REPO,
+  getActiveJams: () =>
+    [...jamRooms.values()].map((r) => ({
+      code: r.code,
+      hostName: r.hostName,
+      membersCount: r.memberMap.size,
+      trackTitle: r.currentTrack?.title || null,
+      trackArtist: r.currentTrack?.artist || null,
+      isPlaying: Boolean(r.isPlaying),
+    })),
+  getListeningNow: () =>
+    [...friendActivityMap.values()]
+      .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
+      .slice(0, 15)
+      .map((a) => ({
+        displayName: a.displayName,
+        trackTitle: a.track?.title || null,
+        trackArtist: a.track?.artist || null,
+        isPlaying: Boolean(a.isPlaying),
+        updatedAt: a.updatedAt,
+      })),
+  getSocialCount: () => socialUsers.size,
+  getCreatorTracksCount: () => creatorTracks.size,
+  getCollabPlaylistsCount: () => collabPlaylistsMap.size,
+  readJsonBody,
+  sendJson,
+});
+
 const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
@@ -2310,6 +2356,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   const url = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
+  if (await adminStats.handleRequest(req, res, url)) return;
   if (await handleMp3Download(req, res, url)) return;
 
   try {
@@ -3659,39 +3706,125 @@ const server = http.createServer(async (req, res) => {
         updatedAt: now,
       };
       jamRooms.set(code, room);
+      closedJamCodes.delete(code);
       sendJson(res, 200, serializeJamRoom(room));
       return;
     }
 
     if (url.pathname.startsWith('/api/jam/')) {
+      cleanupStaleJamRooms();
       const parts = url.pathname.replace('/api/jam/', '').split('/').filter(Boolean);
       const code = (parts[0] || '').toUpperCase().trim();
       const action = parts[1] || '';
-      const room = jamRooms.get(code);
+      let room = jamRooms.get(code);
+      const isValidJamCode = /^ZYNK-\d{4}$/.test(code);
+      const wasExplicitlyClosed = closedJamCodes.has(code);
+
+      // Transparent recovery if Render restarted/slept while music was paused:
+      // re-hydrate the room under the SAME code on /state or /sync (unless explicitly closed via /leave).
+      if (!room && isValidJamCode && !wasExplicitlyClosed && req.method === 'POST' && (action === 'state' || action === 'sync')) {
+        const body = await readJsonBody(req);
+        const now = Date.now();
+        const mId = String(body.memberId || '').trim();
+        const mName = String(body.userName || (action === 'state' ? 'Anfitrião' : 'Ouvinte')).trim() || 'Ouvinte';
+        const mPhoto = body.photoUrl ? String(body.photoUrl).trim() : null;
+        if (mId) {
+          const memberMap = new Map();
+          memberMap.set(mId, {
+            id: mId,
+            name: mName,
+            photoUrl: mPhoto,
+            isHost: action === 'state',
+            lastSeenMs: now,
+          });
+          room = {
+            code,
+            hostId: action === 'state' ? mId : '',
+            hostName: action === 'state' ? mName : 'Reconectando...',
+            memberMap,
+            currentTrack: action === 'state' ? (body.currentTrack || null) : null,
+            isPlaying: action === 'state' ? Boolean(body.isPlaying) : false,
+            positionMs: action === 'state' ? Math.max(0, Number(body.positionMs || 0)) : 0,
+            stateTimestampMs: now,
+            sharedQueue: Array.isArray(body.sharedQueue) ? body.sharedQueue : [],
+            version: 1,
+            updatedAt: now,
+            recoveringUntilMs: action === 'state' ? 0 : now + 15000,
+          };
+          jamRooms.set(code, room);
+          sendJson(res, 200, serializeJamRoom(room));
+          return;
+        }
+      }
+
+      if (!room && isValidJamCode && !wasExplicitlyClosed && !action && req.method === 'GET') {
+        const mId = (url.searchParams.get('memberId') || '').trim();
+        const mName = (url.searchParams.get('userName') || '').trim() || 'Ouvinte';
+        if (mId) {
+          const now = Date.now();
+          const memberMap = new Map();
+          memberMap.set(mId, {
+            id: mId,
+            name: mName,
+            photoUrl: null,
+            isHost: false,
+            lastSeenMs: now,
+          });
+          room = {
+            code,
+            hostId: '',
+            hostName: 'Reconectando...',
+            memberMap,
+            currentTrack: null,
+            isPlaying: false,
+            positionMs: 0,
+            stateTimestampMs: now,
+            sharedQueue: [],
+            version: 1,
+            updatedAt: now,
+            recoveringUntilMs: now + 15000,
+          };
+          jamRooms.set(code, room);
+          sendJson(res, 200, serializeJamRoom(room));
+          return;
+        }
+      }
+
       if (!room) {
-        sendJson(res, 404, { error: `Sala "${code}" não encontrada ou expirada.` });
+        sendJson(res, 404, {
+          error: `Sala "${code}" não encontrada ou expirada.`,
+          closed: wasExplicitlyClosed,
+        });
         return;
       }
 
       if (!action && req.method === 'GET') {
+        const now = Date.now();
         const mId = (url.searchParams.get('memberId') || '').trim();
         const mName = (url.searchParams.get('userName') || '').trim();
-        if (mId && room.memberMap.has(mId)) {
+        if (mId) {
           const existing = room.memberMap.get(mId);
-          existing.lastSeenMs = Date.now();
-          if (mName) existing.name = mName;
+          if (existing) {
+            existing.lastSeenMs = now;
+            if (mName) existing.name = mName;
+          } else if (mName) {
+            room.memberMap.set(mId, {
+              id: mId,
+              name: mName,
+              photoUrl: null,
+              isHost: mId === room.hostId,
+              lastSeenMs: now,
+            });
+          }
+          room.updatedAt = now;
         }
         const serialized = serializeJamRoom(room);
-        if (room.memberMap.size === 0) {
-          jamRooms.delete(code);
-          sendJson(res, 404, { error: `Sala "${code}" encerrada.` });
-          return;
-        }
         sendJson(res, 200, serialized);
         return;
       }
 
       if (action === 'sync' && req.method === 'POST') {
+        const now = Date.now();
         const body = await readJsonBody(req);
         const mId = String(body.memberId || '').trim();
         const mName = String(body.userName || '').trim();
@@ -3699,7 +3832,7 @@ const server = http.createServer(async (req, res) => {
         if (mId) {
           const existing = room.memberMap.get(mId);
           if (existing) {
-            existing.lastSeenMs = Date.now();
+            existing.lastSeenMs = now;
             if (mName) existing.name = mName;
             if (mPhoto !== undefined) existing.photoUrl = mPhoto;
           } else if (mName) {
@@ -3708,16 +3841,12 @@ const server = http.createServer(async (req, res) => {
               name: mName,
               photoUrl: mPhoto || null,
               isHost: mId === room.hostId,
-              lastSeenMs: Date.now(),
+              lastSeenMs: now,
             });
           }
+          room.updatedAt = now;
         }
         const serialized = serializeJamRoom(room);
-        if (room.memberMap.size === 0) {
-          jamRooms.delete(code);
-          sendJson(res, 404, { error: `Sala "${code}" encerrada.` });
-          return;
-        }
         sendJson(res, 200, serialized);
         return;
       }
@@ -3768,17 +3897,47 @@ const server = http.createServer(async (req, res) => {
         const body = await readJsonBody(req);
         const now = Date.now();
         const mId = String(body.memberId || room.hostId).trim();
-        const existing = room.memberMap.get(mId);
+        const incomingName = body.userName ? String(body.userName).trim() : '';
+        const incomingPhoto = body.photoUrl !== undefined
+          ? (body.photoUrl ? String(body.photoUrl).trim() : null)
+          : undefined;
+        let existing = room.memberMap.get(mId);
         if (existing) {
           existing.lastSeenMs = now;
-          if (body.userName) {
-            existing.name = String(body.userName).trim();
+          if (incomingName) {
+            existing.name = incomingName;
             if (mId === room.hostId) room.hostName = existing.name;
           }
-          if (body.photoUrl !== undefined) {
-            existing.photoUrl = body.photoUrl ? String(body.photoUrl).trim() : null;
+          if (incomingPhoto !== undefined) {
+            existing.photoUrl = incomingPhoto;
+          }
+        } else if (mId) {
+          // Re-add host/member if they came back after a long pause or server recovery
+          const reclaimedHost = !room.hostId || room.hostId === mId;
+          if (reclaimedHost) {
+            room.hostId = mId;
+            if (incomingName) room.hostName = incomingName;
+          }
+          existing = {
+            id: mId,
+            name: incomingName || room.hostName || 'Anfitrião',
+            photoUrl: incomingPhoto || null,
+            isHost: mId === room.hostId,
+            lastSeenMs: now,
+          };
+          room.memberMap.set(mId, existing);
+        }
+        // If room was provisionally re-hydrated by a listener after restart,
+        // let the real host reclaim hostId immediately on their first /state heartbeat.
+        if ((!room.hostId || (room.recoveringUntilMs && now < room.recoveringUntilMs)) && mId) {
+          room.hostId = mId;
+          room.hostName = existing?.name || incomingName || 'Anfitrião';
+          room.recoveringUntilMs = 0;
+          for (const m of room.memberMap.values()) {
+            m.isHost = m.id === mId;
           }
         }
+        room.updatedAt = now;
         if (mId === room.hostId) {
           const prevTrackId = room.currentTrack?.id || null;
           const nextTrackId = body.currentTrack?.id || prevTrackId;
@@ -3838,6 +3997,7 @@ const server = http.createServer(async (req, res) => {
         room.updatedAt = Date.now();
         if (room.memberMap.size === 0) {
           jamRooms.delete(code);
+          closedJamCodes.set(code, Date.now());
         }
         sendJson(res, 200, { ok: true });
         return;

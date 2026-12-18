@@ -148,3 +148,26 @@ create policy "Allow Zynk collab playlists"
   for all
   using (true)
   with check (true);
+
+-- 8. Sessões anônimas/logadas para métricas privadas do criador (/admin)
+create table if not exists public.zynk_client_sessions (
+  client_id text primary key,
+  platform text not null default 'other',
+  app_version text not null default '',
+  user_id text,
+  display_name text,
+  first_seen_at timestamptz not null default now(),
+  last_seen_at timestamptz not null default now()
+);
+
+create index if not exists idx_zynk_client_sessions_last_seen
+  on public.zynk_client_sessions (last_seen_at desc);
+
+alter table public.zynk_client_sessions enable row level security;
+
+drop policy if exists "Allow Zynk client sessions" on public.zynk_client_sessions;
+create policy "Allow Zynk client sessions"
+  on public.zynk_client_sessions
+  for all
+  using (true)
+  with check (true);
