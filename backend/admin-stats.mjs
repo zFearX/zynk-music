@@ -12,6 +12,8 @@ export function createAdminStatsModule({
   supabaseUrl,
   supabaseAnonKey,
   githubRepo,
+  ensureDataLoaded,
+  lookupUserDisplayName,
   getActiveJams,
   getListeningNow,
   getSocialCount,
@@ -111,7 +113,103 @@ export function createAdminStatsModule({
     if (p === 'ios-web' || p === 'iphone-web') return 'ios-web';
     if (p === 'web-app' || p === 'pwa') return 'web-app';
     if (p === 'website' || p === 'site') return 'website';
+    if (p === 'app') return 'app';
     return 'other';
+  }
+
+  function inferPlatformFromRequest(req, url) {
+    const ua = String(req.headers['user-agent'] || '');
+    const ref = String(req.headers.referer || '');
+    if (ref.includes('/app') || url.pathname === '/app' || url.pathname.startsWith('/app/')) {
+      return /iphone|ipad|ipod/i.test(ua) ? 'ios-web' : 'web-app';
+    }
+    if (/dart\//i.test(ua)) {
+      if (/android/i.test(ua)) return 'android';
+      if (/windows/i.test(ua)) return 'windows';
+      if (/ios|iphone|ipad/i.test(ua)) return 'ios';
+      return 'app';
+    }
+    if (/iphone|ipad|ipod/i.test(ua)) return 'ios-web';
+    if (/android/i.test(ua)) return 'android';
+    if (url.pathname === '/' || ref.endsWith('/')) return 'website';
+    return 'other';
+  }
+
+  function recordClientPresence({ clientId, platform, appVersion = '', userId = null, displayName = null }) {
+    if (!clientId) return;
+    const now = Date.now();
+    const prev = activeClients.get(clientId);
+    const resolvedName =
+      displayName ||
+      prev?.displayName ||
+      (userId && lookupUserDisplayName ? lookupUserDisplayName(userId) : null) ||
+      null;
+    const rec = {
+      clientId,
+      platform: normalizePlatform(platform),
+      appVersion: String(appVersion || prev?.appVersion || '').trim().slice(0, 24),
+      userId: userId ? String(userId).trim().slice(0, 80) : (prev?.userId || null),
+      displayName: resolvedName ? String(resolvedName).trim().slice(0, 60) : null,
+      firstSeenMs: prev?.firstSeenMs || now,
+      lastSeenMs: now,
+      visitsCount: (prev?.visitsCount || 0) + 1,
+    };
+    activeClients.set(clientId, rec);
+    if (activeClients.size > 5000) {
+      const firstKey = activeClients.keys().next().value;
+      if (firstKey) activeClients.delete(firstKey);
+    }
+    persistClientSession(rec);
+  }
+
+  // Passive presence tracker so installed apps (v1.4.0 and older) and web visitors
+  // show up in "Online agora" automatically on any real API/page request.
+  function trackPassiveRequest(req, url) {
+    const p = url.pathname || '/';
+    if (
+      p === '/admin' ||
+      p === '/admin/' ||
+      p.startsWith('/api/admin/') ||
+      p === '/api/metrics/ping' ||
+      p === '/health' ||
+      p === '/favicon.ico' ||
+      p.startsWith('/assets/') ||
+      p.endsWith('.css') ||
+      p.endsWith('.js') ||
+      p.endsWith('.png') ||
+      p.endsWith('.webmanifest')
+    ) {
+      return;
+    }
+    // Only count real app/web usage (root page, /app, or /api/* calls)
+    if (p !== '/' && p !== '/app' && p !== '/app/' && !p.startsWith('/api/')) {
+      return;
+    }
+    const ua = String(req.headers['user-agent'] || '');
+    if (/bot|crawler|spider|render|uptime|healthcheck|curl|powershell/i.test(ua)) {
+      return;
+    }
+    const userId =
+      (url.searchParams.get('userId') ||
+        url.searchParams.get('memberId') ||
+        url.searchParams.get('followerId') ||
+        url.searchParams.get('userKey') ||
+        '').trim() || null;
+    const userName = (url.searchParams.get('userName') || '').trim() || null;
+    const ip = getClientIp(req);
+    const anonHash = crypto
+      .createHash('sha256')
+      .update(`${ip}|${ua}`)
+      .digest('hex')
+      .slice(0, 16);
+    const clientId = userId ? `u_${userId}` : `net_${anonHash}`;
+    const platform = inferPlatformFromRequest(req, url);
+    recordClientPresence({
+      clientId,
+      platform,
+      userId,
+      displayName: userName,
+    });
   }
 
   async function persistClientSession(rec) {
@@ -264,6 +362,11 @@ export function createAdminStatsModule({
   }
 
   async function buildStatsPayload() {
+    if (ensureDataLoaded) {
+      try {
+        await ensureDataLoaded();
+      } catch (_) {}
+    }
     const now = Date.now();
     const [dbSessions, github, profilesCount, backupsCount, feedbacksCount, recentFeedbacks] =
       await Promise.all([
@@ -307,6 +410,7 @@ export function createAdminStatsModule({
       windows: 0,
       android: 0,
       ios: 0,
+      app: 0,
       'ios-web': 0,
       'web-app': 0,
       website: 0,
@@ -365,27 +469,13 @@ export function createAdminStatsModule({
         const body = await readJsonBody(req);
         const clientId = String(body.clientId || '').trim().slice(0, 80);
         if (clientId) {
-          const now = Date.now();
-          const prev = activeClients.get(clientId);
-          const rec = {
+          recordClientPresence({
             clientId,
-            platform: normalizePlatform(body.platform),
-            appVersion: String(body.appVersion || '').trim().slice(0, 24),
-            userId: body.userId ? String(body.userId).trim().slice(0, 80) : (prev?.userId || null),
-            displayName: body.displayName
-              ? String(body.displayName).trim().slice(0, 60)
-              : (prev?.displayName || null),
-            firstSeenMs: prev?.firstSeenMs || now,
-            lastSeenMs: now,
-            visitsCount: (prev?.visitsCount || 0) + 1,
-          };
-          activeClients.set(clientId, rec);
-          // Cap memory map to 5000 most recent entries
-          if (activeClients.size > 5000) {
-            const firstKey = activeClients.keys().next().value;
-            if (firstKey) activeClients.delete(firstKey);
-          }
-          persistClientSession(rec);
+            platform: body.platform,
+            appVersion: body.appVersion,
+            userId: body.userId || null,
+            displayName: body.displayName || null,
+          });
         }
       } catch (_) {}
       res.writeHead(204);
@@ -480,7 +570,7 @@ export function createAdminStatsModule({
     return false;
   }
 
-  return { handleRequest };
+  return { handleRequest, trackPassiveRequest };
 }
 
 function renderAdminHtml({ configured, authed }) {
@@ -650,7 +740,7 @@ function renderAdminHtml({ configured, authed }) {
              <script>
                const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
                const fmtTime = (iso) => iso ? new Date(iso).toLocaleString('pt-BR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }) : '-';
-               const platLabel = { windows:'Windows (PC)', android:'Android', ios:'iOS (.ipa)', 'ios-web':'iPhone (Web)', 'web-app':'Web App', website:'Site Oficial', other:'Outro' };
+               const platLabel = { windows:'Windows (PC)', android:'Android', ios:'iOS (.ipa)', app:'App (PC/Celular)', 'ios-web':'iPhone (Web)', 'web-app':'Web App', website:'Site Oficial', other:'Outro' };
 
                async function loadStats() {
                  const resp = await fetch('/api/admin/stats', { cache: 'no-store' });

@@ -50,7 +50,7 @@ const APP_RELEASE_NOTES = (process.env.APP_RELEASE_NOTES || 'Zynk Music pronto p
 const GITHUB_REPO = (process.env.GITHUB_REPO || 'zFearX/zynk-music').trim();
 const WEBSITE_DIR = path.join(__dirname, '..', 'website');
 const PWA_DIR = path.join(__dirname, '..', 'pwa');
-const PWA_BUILD_REV = '12'; // Bump to trigger Render deploy when only pwa/website changes
+const PWA_BUILD_REV = '13'; // Bump to trigger Render deploy when only pwa/website changes
 const ICON_FILE = path.join(__dirname, '..', 'assets', 'icon', 'zynk_icon.png');
 let githubReleaseCache = null;
 let githubReleasesListCache = null;
@@ -2317,6 +2317,18 @@ const adminStats = createAdminStatsModule({
   supabaseUrl: SUPABASE_URL,
   supabaseAnonKey: SUPABASE_ANON_KEY,
   githubRepo: GITHUB_REPO,
+  ensureDataLoaded: async () => {
+    await Promise.all([
+      ensureSocialLoaded(),
+      ensureFriendActivityLoaded(),
+      ensureCreatorsLoaded(),
+      ensureCollabPlaylistsLoaded(),
+    ]);
+  },
+  lookupUserDisplayName: (uid) => {
+    const u = socialUsers.get(uid);
+    return u?.displayName || null;
+  },
   getActiveJams: () =>
     [...jamRooms.values()].map((r) => ({
       code: r.code,
@@ -2357,6 +2369,7 @@ const server = http.createServer(async (req, res) => {
 
   const url = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
   if (await adminStats.handleRequest(req, res, url)) return;
+  adminStats.trackPassiveRequest(req, url);
   if (await handleMp3Download(req, res, url)) return;
 
   try {
