@@ -226,12 +226,17 @@ class _SyncedLyricsViewState extends ConsumerState<SyncedLyricsView> {
 
   @override
   Widget build(BuildContext context) {
+    final liveDurSec = ref.watch(
+      playerControllerProvider.select((s) => s.duration.inSeconds),
+    );
+    final effectiveDurSec =
+        liveDurSec > 20 ? liveDurSec : widget.track.duration.inSeconds;
     final query = (
       id: widget.track.id,
       title: widget.track.title,
       artist: widget.track.artist,
       album: widget.track.album,
-      durationSec: widget.track.duration.inSeconds,
+      durationSec: effectiveDurSec,
     );
     final lyricsAsync = ref.watch(trackLyricsProvider(query));
     final themeState = ref.watch(zynkThemeProvider);

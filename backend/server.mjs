@@ -52,8 +52,8 @@ function compareSemverStr(a, b) {
   return 0;
 }
 
-const CODE_LATEST_VERSION = '1.4.1';
-const CODE_LATEST_BUILD = 10;
+const CODE_LATEST_VERSION = '1.4.2';
+const CODE_LATEST_BUILD = 11;
 const ENV_LATEST_VERSION = (process.env.APP_LATEST_VERSION || '').trim();
 const APP_LATEST_VERSION =
   ENV_LATEST_VERSION && compareSemverStr(ENV_LATEST_VERSION, CODE_LATEST_VERSION) > 0
@@ -1934,22 +1934,51 @@ async function importTracksFromTextList(lines = []) {
 
 function parseLrcLines(lrc = '') {
   const lines = [];
-  const regex = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.*)/;
-  for (const raw of String(lrc).split(/\r?\n/)) {
-    const m = regex.exec(raw.trim());
-    if (!m) continue;
-    const min = Number(m[1]);
-    const sec = Number(m[2]);
-    const fracRaw = (m[3] || '0').padEnd(3, '0').slice(0, 3);
-    const ms = min * 60000 + sec * 1000 + Number(fracRaw);
-    const text = (m[4] || '').trim();
-    if (text) lines.push({ timeMs: ms, text });
+  let offsetMs = 0;
+  const offsetRe = /^\[offset:\s*([+-]?\d+)\s*\]$/i;
+  const tagRe = /\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+
+  for (const rawLine of String(lrc).split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    const offMatch = offsetRe.exec(trimmed);
+    if (offMatch) {
+      offsetMs = Number(offMatch[1]) || 0;
+      continue;
+    }
+    const timestamps = [];
+    tagRe.lastIndex = 0;
+    let m;
+    while ((m = tagRe.exec(trimmed)) !== null) {
+      const min = Number(m[1]);
+      const sec = Number(m[2]);
+      const fracRaw = (m[3] || '0').padEnd(3, '0').slice(0, 3);
+      timestamps.push(min * 60000 + sec * 1000 + Number(fracRaw));
+    }
+    if (timestamps.length === 0) continue;
+    const text = trimmed.replace(tagRe, '').trim();
+    if (!text) continue;
+    for (const ts of timestamps) {
+      lines.push({ timeMs: Math.max(0, ts + offsetMs), text });
+    }
   }
   lines.sort((a, b) => a.timeMs - b.timeMs);
   return lines;
 }
 
+function detectVersionKind(raw = '') {
+  const s = normalizeText(raw);
+  if (/\b(ao vivo|live|acustico ao vivo)\b/.test(s)) return 'live';
+  if (/\b(acustico|acoustic|unplugged)\b/.test(s)) return 'acoustic';
+  if (/\b(remix|funk remix|electro|mashup)\b/.test(s)) return 'remix';
+  if (/\b(sped up|speed up|nightcore)\b/.test(s)) return 'spedup';
+  if (/\b(slowed|reverb)\b/.test(s)) return 'slowed';
+  return 'studio';
+}
+
 async function fetchSyncedLyrics(title, artist, album = '', durationSec = 0) {
+  const requestedKind = detectVersionKind(`${title} ${album}`);
+
   // Clean search/YouTube title & artist noise so tracks played from Buscar match reliably
   const cleanArtist = String(artist || '')
     .replace(/\s*-\s*topic\b/gi, '')
@@ -1972,8 +2001,9 @@ async function fetchSyncedLyrics(title, artist, album = '', durationSec = 0) {
   }
   const effectiveTitle = cleanTitle || title;
   const effectiveArtist = cleanArtist || artist;
+  const durBucket = durationSec > 20 ? Math.round(durationSec / 5) * 5 : 0;
 
-  const cacheKey = `${normalizeText(effectiveArtist)}::${normalizeText(effectiveTitle)}`;
+  const cacheKey = `${normalizeText(effectiveArtist)}::${normalizeText(effectiveTitle)}::${requestedKind}::${durBucket}`;
   const cached = lyricsCache.get(cacheKey);
   if (cached && Date.now() < cached.expiresAt) {
     return cached.payload;
@@ -1981,7 +2011,7 @@ async function fetchSyncedLyrics(title, artist, album = '', durationSec = 0) {
 
   let data = null;
 
-  // 1. Exact match via LRCLIB /api/get
+  // 1. Exact match via LRCLIB /api/get (only accept if synced AND duration matches closely)
   try {
     const getUrl = new URL('https://lrclib.net/api/get');
     getUrl.searchParams.set('track_name', effectiveTitle);
@@ -1996,67 +2026,70 @@ async function fetchSyncedLyrics(title, artist, album = '', durationSec = 0) {
       headers: { 'User-Agent': 'ZynkMusic/1.0' },
     });
     if (resp.ok) {
-      data = await resp.json();
+      const candidate = await resp.json();
+      const candKind = detectVersionKind(`${candidate?.trackName || ''} ${candidate?.albumName || ''}`);
+      const durDiff = (durationSec > 20 && candidate?.duration)
+        ? Math.abs(Number(candidate.duration) - durationSec)
+        : 0;
+      if (candidate && candidate.syncedLyrics && durDiff <= 6 && candKind === requestedKind) {
+        data = candidate;
+      }
     }
   } catch (_) {}
 
-  // 2. Fallback to LRCLIB /api/search with STRICT title + artist validation
-  // so we never display lyrics from an unrelated song!
-  if (!data || (!data.syncedLyrics && !data.plainLyrics)) {
+  // 2. Smart search via LRCLIB /api/search scoring exact duration + version kind
+  // so we never pick a Live/Acoustic LRC for a Studio track (or vice versa)!
+  if (!data || !data.syncedLyrics) {
     try {
       const normReqTitle = normalizeText(effectiveTitle);
       const normReqArtist = normalizeText(primaryArtist || effectiveArtist);
       const reqTitleTokens = normReqTitle.split(' ').filter((w) => w.length >= 2);
       const reqArtistTokens = normReqArtist.split(' ').filter((w) => w.length >= 3);
 
+      const candidatesMap = new Map();
+      const addList = (arr) => {
+        if (!Array.isArray(arr)) return;
+        for (const item of arr) {
+          if (item && item.id != null && (item.syncedLyrics || item.plainLyrics)) {
+            candidatesMap.set(item.id, item);
+          }
+        }
+      };
+
       const searchUrl = new URL('https://lrclib.net/api/search');
       searchUrl.searchParams.set('track_name', effectiveTitle);
       if (primaryArtist) searchUrl.searchParams.set('artist_name', primaryArtist);
 
-      let list = [];
       const resp = await fetch(searchUrl, {
         headers: { 'User-Agent': 'ZynkMusic/1.0' },
       });
       if (resp.ok) {
-        const parsed = await resp.json();
-        if (Array.isArray(parsed)) list = parsed;
+        addList(await resp.json());
       }
-      // Secondary broader query if track_name+artist_name returned nothing
-      if (list.length === 0) {
+
+      // Also try q= search if few synced candidates found
+      const hasCloseSynced = [...candidatesMap.values()].some(
+        (c) => c.syncedLyrics && (durationSec <= 20 || !c.duration || Math.abs(Number(c.duration) - durationSec) <= 5),
+      );
+      if (!hasCloseSynced) {
         const qUrl = new URL('https://lrclib.net/api/search');
         qUrl.searchParams.set('q', `${effectiveTitle} ${primaryArtist}`.trim());
         const qResp = await fetch(qUrl, {
           headers: { 'User-Agent': 'ZynkMusic/1.0' },
         });
         if (qResp.ok) {
-          const parsed = await qResp.json();
-          if (Array.isArray(parsed)) list = parsed;
-        }
-      }
-      if (resp.ok) {
-        const parsed = await resp.json();
-        if (Array.isArray(parsed)) list = parsed;
-      }
-
-      if (list.length === 0) {
-        const broadUrl = new URL('https://lrclib.net/api/search');
-        broadUrl.searchParams.set('q', `${cleanTitle} ${artist}`.trim());
-        const resp2 = await fetch(broadUrl, {
-          headers: { 'User-Agent': 'ZynkMusic/1.0' },
-        });
-        if (resp2.ok) {
-          const parsed2 = await resp2.json();
-          if (Array.isArray(parsed2)) list = parsed2;
+          addList(await qResp.json());
         }
       }
 
+      const list = [...candidatesMap.values()];
       const validMatches = list
-        .filter((item) => item && (item.syncedLyrics || item.plainLyrics))
         .map((item) => {
           const candTitle = normalizeText(
             String(item.trackName || '').replace(/\s*\([^)]*\)\s*/g, ' '),
           );
           const candArtist = normalizeText(String(item.artistName || ''));
+          const candKind = detectVersionKind(`${item.trackName || ''} ${item.albumName || ''}`);
 
           const titleExact =
             candTitle === normReqTitle ||
@@ -2088,11 +2121,21 @@ async function fetchSyncedLyrics(title, artist, album = '', durationSec = 0) {
           if (titleExact) score += 20;
           score += Math.round(titleTokenRatio * 12);
           if (artistMatches) score += 25;
-          if (item.syncedLyrics) score += 10;
+          if (item.syncedLyrics) score += 20;
+
+          // Match studio vs live/acoustic/remix so timestamps align!
+          if (candKind === requestedKind) score += 18;
+          else score -= 24;
+
+          // Strong duration matching: closest duration almost always has exact timestamps
           if (durationSec > 20 && item.duration) {
             const diff = Math.abs(Number(item.duration) - durationSec);
-            if (diff <= 12) score += 12;
-            else if (diff > 45) score -= 12;
+            if (diff <= 2) score += 45;
+            else if (diff <= 5) score += 32;
+            else if (diff <= 10) score += 15;
+            else if (diff <= 18) score -= 12;
+            else if (diff <= 30) score -= 28;
+            else score -= 50;
           }
           return { item, score };
         })

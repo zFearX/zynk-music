@@ -3101,7 +3101,7 @@
         body: JSON.stringify({
           clientId: cid,
           platform: isIosDevice ? 'ios-web' : 'web-app',
-          appVersion: '1.4.1',
+          appVersion: '1.4.2',
           userId: state.user?.id || null,
           displayName: state.user?.displayName || null,
         }),
