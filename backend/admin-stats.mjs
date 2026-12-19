@@ -24,6 +24,7 @@ export function createAdminStatsModule({
 }) {
   const activeClients = new Map(); // clientId -> session record
   const lastDbWriteMs = new Map(); // clientId -> timestamp
+  const ipToCanonicalId = new Map(); // anonHash -> { clientId, seenAt }
   const loginAttempts = new Map(); // ip -> { count, resetAt }
   let githubStatsCache = null;
 
@@ -135,10 +136,32 @@ export function createAdminStatsModule({
     return 'other';
   }
 
+  function platformPriority(p) {
+    switch (p) {
+      case 'windows':
+      case 'android':
+      case 'ios':
+      case 'ios-web':
+      case 'web-app':
+        return 3;
+      case 'website':
+        return 2;
+      case 'app':
+        return 1;
+      default:
+        return 0;
+    }
+  }
+
   function recordClientPresence({ clientId, platform, appVersion = '', userId = null, displayName = null }) {
     if (!clientId) return;
     const now = Date.now();
     const prev = activeClients.get(clientId);
+    const nextPlat = normalizePlatform(platform);
+    const chosenPlat =
+      prev && platformPriority(prev.platform) > platformPriority(nextPlat)
+        ? prev.platform
+        : nextPlat;
     const resolvedName =
       displayName ||
       prev?.displayName ||
@@ -146,7 +169,7 @@ export function createAdminStatsModule({
       null;
     const rec = {
       clientId,
-      platform: normalizePlatform(platform),
+      platform: chosenPlat,
       appVersion: String(appVersion || prev?.appVersion || '').trim().slice(0, 24),
       userId: userId ? String(userId).trim().slice(0, 80) : (prev?.userId || null),
       displayName: resolvedName ? String(resolvedName).trim().slice(0, 60) : null,
@@ -162,8 +185,18 @@ export function createAdminStatsModule({
     persistClientSession(rec);
   }
 
+  function computeAnonHash(req) {
+    const ip = getClientIp(req);
+    const ua = String(req.headers['user-agent'] || '');
+    return crypto
+      .createHash('sha256')
+      .update(`${ip}|${ua}`)
+      .digest('hex')
+      .slice(0, 16);
+  }
+
   // Passive presence tracker so installed apps (v1.4.0 and older) and web visitors
-  // show up in "Online agora" automatically on any real API/page request.
+  // show up in "Online agora" automatically on any real API/page request without duplicates.
   function trackPassiveRequest(req, url) {
     const p = url.pathname || '/';
     if (
@@ -181,7 +214,6 @@ export function createAdminStatsModule({
     ) {
       return;
     }
-    // Only count real app/web usage (root page, /app, or /api/* calls)
     if (p !== '/' && p !== '/app' && p !== '/app/' && !p.startsWith('/api/')) {
       return;
     }
@@ -196,13 +228,20 @@ export function createAdminStatsModule({
         url.searchParams.get('userKey') ||
         '').trim() || null;
     const userName = (url.searchParams.get('userName') || '').trim() || null;
-    const ip = getClientIp(req);
-    const anonHash = crypto
-      .createHash('sha256')
-      .update(`${ip}|${ua}`)
-      .digest('hex')
-      .slice(0, 16);
-    const clientId = userId ? `u_${userId}` : `net_${anonHash}`;
+    const anonHash = computeAnonHash(req);
+    const now = Date.now();
+    const mapped = ipToCanonicalId.get(anonHash);
+    let clientId;
+    if (userId) {
+      clientId = `u_${userId}`;
+      ipToCanonicalId.set(anonHash, { clientId, seenAt: now });
+    } else if (mapped && now - mapped.seenAt < 1000 * 60 * 30) {
+      // Reuse the already-known authenticated/ping client for this same device
+      clientId = mapped.clientId;
+      mapped.seenAt = now;
+    } else {
+      clientId = `net_${anonHash}`;
+    }
     const platform = inferPlatformFromRequest(req, url);
     recordClientPresence({
       clientId,
@@ -379,31 +418,69 @@ export function createAdminStatsModule({
       ]);
 
     const merged = new Map();
+    const upsertDedup = (entry) => {
+      const uid = entry.userId ? String(entry.userId).trim() : '';
+      const cleanName = entry.displayName ? String(entry.displayName).trim() : '';
+      const dedupKey = uid
+        ? `user:${uid}`
+        : (cleanName && cleanName.toLowerCase() !== 'convidado'
+            ? `name:${cleanName.toLowerCase()}`
+            : `cid:${entry.clientId}`);
+      const prev = merged.get(dedupKey);
+      if (!prev) {
+        merged.set(dedupKey, {
+          clientId: entry.clientId,
+          platform: normalizePlatform(entry.platform),
+          appVersion: String(entry.appVersion || '').trim(),
+          userId: uid || null,
+          displayName: cleanName || null,
+          lastSeenMs: entry.lastSeenMs || 0,
+        });
+        return;
+      }
+      const nextPlat = normalizePlatform(entry.platform);
+      const chosenPlat =
+        platformPriority(nextPlat) > platformPriority(prev.platform)
+          ? nextPlat
+          : (platformPriority(nextPlat) === platformPriority(prev.platform) &&
+              (entry.lastSeenMs || 0) >= prev.lastSeenMs
+              ? nextPlat
+              : prev.platform);
+      merged.set(dedupKey, {
+        clientId: prev.clientId,
+        platform: chosenPlat,
+        appVersion: String(entry.appVersion || '').trim() || prev.appVersion,
+        userId: prev.userId || uid || null,
+        displayName: prev.displayName || cleanName || null,
+        lastSeenMs: Math.max(prev.lastSeenMs || 0, entry.lastSeenMs || 0),
+      });
+    };
+
     for (const row of dbSessions) {
       const id = String(row.client_id || '').trim();
       if (!id) continue;
-      const lastMs = Date.parse(row.last_seen_at || '') || 0;
-      merged.set(id, {
+      upsertDedup({
         clientId: id,
-        platform: normalizePlatform(row.platform),
-        appVersion: String(row.app_version || ''),
+        platform: row.platform,
+        appVersion: row.app_version,
         userId: row.user_id || null,
-        displayName: row.display_name || null,
-        lastSeenMs: lastMs,
+        displayName:
+          row.display_name ||
+          (row.user_id && lookupUserDisplayName ? lookupUserDisplayName(row.user_id) : null),
+        lastSeenMs: Date.parse(row.last_seen_at || '') || 0,
       });
     }
     for (const [id, mem] of activeClients.entries()) {
-      const prev = merged.get(id);
-      if (!prev || mem.lastSeenMs >= prev.lastSeenMs) {
-        merged.set(id, {
-          clientId: id,
-          platform: mem.platform,
-          appVersion: mem.appVersion || prev?.appVersion || '',
-          userId: mem.userId || prev?.userId || null,
-          displayName: mem.displayName || prev?.displayName || null,
-          lastSeenMs: mem.lastSeenMs,
-        });
-      }
+      upsertDedup({
+        clientId: id,
+        platform: mem.platform,
+        appVersion: mem.appVersion,
+        userId: mem.userId,
+        displayName:
+          mem.displayName ||
+          (mem.userId && lookupUserDisplayName ? lookupUserDisplayName(mem.userId) : null),
+        lastSeenMs: mem.lastSeenMs,
+      });
     }
 
     const onlineByPlatform = {
@@ -469,8 +546,11 @@ export function createAdminStatsModule({
         const body = await readJsonBody(req);
         const clientId = String(body.clientId || '').trim().slice(0, 80);
         if (clientId) {
+          const anonHash = computeAnonHash(req);
+          const canonicalId = body.userId ? `u_${String(body.userId).trim()}` : clientId;
+          ipToCanonicalId.set(anonHash, { clientId: canonicalId, seenAt: Date.now() });
           recordClientPresence({
-            clientId,
+            clientId: canonicalId,
             platform: body.platform,
             appVersion: body.appVersion,
             userId: body.userId || null,

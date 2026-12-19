@@ -45,8 +45,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   @override
   void didUpdateWidget(covariant LibraryScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.selectedPlaylistId != oldWidget.selectedPlaylistId &&
-        widget.selectedPlaylistId != null) {
+    if (widget.selectedPlaylistId != oldWidget.selectedPlaylistId) {
+      _openCollabCode = null;
+      _openPlaylistId = widget.selectedPlaylistId;
+    } else if (widget.selectedPlaylistId != null && _openCollabCode != null) {
+      _openCollabCode = null;
       _openPlaylistId = widget.selectedPlaylistId;
     }
   }
