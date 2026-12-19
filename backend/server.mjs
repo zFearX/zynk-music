@@ -43,11 +43,30 @@ const GOOGLE_CLIENT_SECRET = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
 const SUPABASE_ANON_KEY = (process.env.SUPABASE_ANON_KEY || '').trim();
 const ADMIN_STATS_KEY = (process.env.ADMIN_STATS_KEY || '').trim();
-const APP_LATEST_VERSION = (process.env.APP_LATEST_VERSION || '1.4.1').trim();
-const APP_LATEST_BUILD = Number(process.env.APP_LATEST_BUILD || 10);
-const APP_WINDOWS_URL = (process.env.APP_WINDOWS_URL || '').trim();
-const APP_ANDROID_URL = (process.env.APP_ANDROID_URL || '').trim();
-const APP_RELEASE_NOTES = (process.env.APP_RELEASE_NOTES || 'Zynk Music pronto para ouvir com amigos!').trim();
+function compareSemverStr(a, b) {
+  const pa = String(a || '0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || '0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+  }
+  return 0;
+}
+
+const CODE_LATEST_VERSION = '1.4.1';
+const CODE_LATEST_BUILD = 10;
+const ENV_LATEST_VERSION = (process.env.APP_LATEST_VERSION || '').trim();
+const APP_LATEST_VERSION =
+  ENV_LATEST_VERSION && compareSemverStr(ENV_LATEST_VERSION, CODE_LATEST_VERSION) > 0
+    ? ENV_LATEST_VERSION
+    : CODE_LATEST_VERSION;
+const APP_LATEST_BUILD = Math.max(Number(process.env.APP_LATEST_BUILD || 0), CODE_LATEST_BUILD);
+const APP_WINDOWS_URL =
+  (process.env.APP_WINDOWS_URL || '').trim() ||
+  `https://github.com/${(process.env.GITHUB_REPO || 'zFearX/zynk-music').trim()}/releases/download/v${APP_LATEST_VERSION}/ZynkMusic-Setup-v${APP_LATEST_VERSION}.exe`;
+const APP_ANDROID_URL =
+  (process.env.APP_ANDROID_URL || '').trim() ||
+  `https://github.com/${(process.env.GITHUB_REPO || 'zFearX/zynk-music').trim()}/releases/download/v${APP_LATEST_VERSION}/ZynkMusic-Android-v${APP_LATEST_VERSION}.apk`;
+const APP_RELEASE_NOTES = (process.env.APP_RELEASE_NOTES || 'Novo ícone oficial, app Android muito mais leve (68,8 MB), central de notificações, foto nas playlists colaborativas, estabilidade na Zynk Jam e melhorias de contraste nos temas.').trim();
 const GITHUB_REPO = (process.env.GITHUB_REPO || 'zFearX/zynk-music').trim();
 const WEBSITE_DIR = path.join(__dirname, '..', 'website');
 const PWA_DIR = path.join(__dirname, '..', 'pwa');
@@ -2623,19 +2642,22 @@ const server = http.createServer(async (req, res) => {
         releaseTitle: `Zynk Music v${APP_LATEST_VERSION}`,
         windowsDownloadUrl: APP_WINDOWS_URL,
         androidDownloadUrl: APP_ANDROID_URL,
-        releasePageUrl: `https://github.com/${GITHUB_REPO}/releases`,
+        releasePageUrl: `https://github.com/${GITHUB_REPO}/releases/tag/v${APP_LATEST_VERSION}`,
         releaseNotes: APP_RELEASE_NOTES,
         publishedAt: null,
       };
+      let fetchedFromGithub = false;
 
       if (GITHUB_REPO) {
         try {
+          const ghToken = (process.env.GITHUB_TOKEN || '').trim();
           const ghResp = await fetch(
             `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`,
             {
               headers: {
                 Accept: 'application/vnd.github+json',
                 'User-Agent': 'ZynkMusic-Updater/1.0',
+                ...(ghToken ? { Authorization: `Bearer ${ghToken}` } : {}),
               },
             },
           );
@@ -2658,32 +2680,42 @@ const server = http.createServer(async (req, res) => {
               /\.apk$/i.test(String(a.name || '')),
             );
 
-            payload = {
-              version: cleanVer,
-              buildNumber: APP_LATEST_BUILD,
-              releaseTitle: String(rel.name || `Zynk Music v${cleanVer}`).trim(),
-              windowsDownloadUrl:
-                winSetup?.browser_download_url ||
-                winExe?.browser_download_url ||
-                winZip?.browser_download_url ||
-                rel.html_url ||
-                APP_WINDOWS_URL,
-              androidDownloadUrl:
-                apkAsset?.browser_download_url ||
-                rel.html_url ||
-                APP_ANDROID_URL,
-              releasePageUrl: rel.html_url || `https://github.com/${GITHUB_REPO}/releases`,
-              releaseNotes: String(rel.body || '').trim() || APP_RELEASE_NOTES,
-              publishedAt: rel.published_at || null,
-            };
+            // Only accept GitHub response if it is >= our known latest version
+            if (compareSemverStr(cleanVer, APP_LATEST_VERSION) >= 0) {
+              const directWinFallback = `https://github.com/${GITHUB_REPO}/releases/download/v${cleanVer}/ZynkMusic-Setup-v${cleanVer}.exe`;
+              const directApkFallback = `https://github.com/${GITHUB_REPO}/releases/download/v${cleanVer}/ZynkMusic-Android-v${cleanVer}.apk`;
+              payload = {
+                version: cleanVer,
+                buildNumber: APP_LATEST_BUILD,
+                releaseTitle: String(rel.name || `Zynk Music v${cleanVer}`).trim(),
+                windowsDownloadUrl:
+                  winSetup?.browser_download_url ||
+                  winExe?.browser_download_url ||
+                  winZip?.browser_download_url ||
+                  directWinFallback,
+                androidDownloadUrl:
+                  apkAsset?.browser_download_url ||
+                  directApkFallback,
+                releasePageUrl: rel.html_url || `https://github.com/${GITHUB_REPO}/releases/tag/v${cleanVer}`,
+                releaseNotes: String(rel.body || '').trim() || APP_RELEASE_NOTES,
+                publishedAt: rel.published_at || null,
+              };
+              fetchedFromGithub = true;
+            }
           }
         } catch (_) {}
       }
 
-      githubReleaseCache = {
-        payload,
-        expiresAt: now + 1000 * 60 * 5, // 5 min cache
-      };
+      if (fetchedFromGithub) {
+        githubReleaseCache = {
+          payload,
+          expiresAt: now + 1000 * 60 * 15, // 15 min cache on valid GitHub response
+        };
+      } else if (githubReleaseCache?.payload) {
+        // Keep last valid GitHub payload if GitHub API rate-limited temporarily
+        payload = githubReleaseCache.payload;
+        githubReleaseCache.expiresAt = now + 1000 * 60 * 5;
+      }
       sendJson(res, 200, payload);
       return;
     }

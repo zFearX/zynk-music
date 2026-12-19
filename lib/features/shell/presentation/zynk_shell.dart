@@ -18,6 +18,7 @@ import '../../../core/widgets/update_dialog.dart';
 import '../../../core/widgets/user_avatar.dart';
 import '../../../core/widgets/zynk_logo.dart';
 import '../../../services/platform/android_playback_bridge.dart';
+import '../../../services/platform/discord_rpc_service.dart';
 import '../../../services/sources/zynk_backend_service.dart';
 import '../../../services/sync/cloud_sync_service.dart';
 import '../../auth/controller/auth_controller.dart';
@@ -76,6 +77,12 @@ class _ZynkShellState extends ConsumerState<ZynkShell>
       ref.read(socialProfileProvider.notifier).syncMyPublicProfile();
       ref.read(notificationsProvider.notifier).refresh();
       _sendAppMetricPing();
+      if (Platform.isWindows) {
+        final p = ref.read(playerControllerProvider);
+        ref
+            .read(discordRpcProvider)
+            .updatePresence(p.currentTrack, p.isPlaying, p.position);
+      }
     });
     AndroidPlaybackBridge.bindCallbacks(
       onMediaAction: (action) {
@@ -202,6 +209,12 @@ class _ZynkShellState extends ConsumerState<ZynkShell>
           ref
               .read(friendActivityProvider.notifier)
               .reportNowPlaying(next.$1, next.$2);
+          if (Platform.isWindows) {
+            final pos = ref.read(playerControllerProvider).position;
+            ref
+                .read(discordRpcProvider)
+                .updatePresence(next.$1, next.$2, pos);
+          }
         }
       },
     );
