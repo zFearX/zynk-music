@@ -347,17 +347,19 @@ export function createAdminStatsModule({
       total: 0,
       byPlatform: { windows: 0, android: 0, ios: 0 },
       releases: [],
+      rateLimited: false,
     };
     if (!githubRepo) return result;
     try {
+      const ghToken = (process.env.GITHUB_TOKEN || '').trim();
+      const ghHeaders = {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': 'ZynkMusic-Admin/1.0',
+        ...(ghToken ? { Authorization: `Bearer ${ghToken}` } : {}),
+      };
       const resp = await fetch(
         `https://api.github.com/repos/${githubRepo}/releases?per_page=15`,
-        {
-          headers: {
-            Accept: 'application/vnd.github+json',
-            'User-Agent': 'ZynkMusic-Admin/1.0',
-          },
-        },
+        { headers: ghHeaders },
       );
       if (resp.ok) {
         const list = await resp.json();
@@ -393,10 +395,23 @@ export function createAdminStatsModule({
               total: relTotal,
             });
           }
+          // Only cache valid responses (15 min TTL to avoid GitHub public rate limits)
+          githubStatsCache = { data: result, expiresAt: now + 1000 * 60 * 15 };
+          return result;
         }
+      } else {
+        // On GitHub 403 rate-limit, keep last known good stats instead of showing 0!
+        if (githubStatsCache?.data && githubStatsCache.data.total > 0) {
+          githubStatsCache.expiresAt = now + 1000 * 60 * 5;
+          return githubStatsCache.data;
+        }
+        result.rateLimited = resp.status === 403 || resp.status === 429;
       }
-    } catch (_) {}
-    githubStatsCache = { data: result, expiresAt: now + 1000 * 60 * 3 };
+    } catch (_) {
+      if (githubStatsCache?.data && githubStatsCache.data.total > 0) {
+        return githubStatsCache.data;
+      }
+    }
     return result;
   }
 
@@ -872,7 +887,9 @@ function renderAdminHtml({ configured, authed }) {
 
                  const rels = d.githubDownloads.releases || [];
                  document.getElementById('downloads-box').innerHTML = rels.length === 0
-                   ? '<p class="muted">Sem dados de releases.</p>'
+                   ? (d.githubDownloads.rateLimited
+                       ? '<p class="muted">Limite temporário da API pública do GitHub no IP do Render. Atualize em alguns minutos (ou adicione um GITHUB_TOKEN no Render para 5.000 req/h).</p>'
+                       : '<p class="muted">Sem dados de releases.</p>')
                    : '<table><thead><tr><th>Versão</th><th>Win</th><th>And</th><th>iOS</th><th>Total</th></tr></thead><tbody>' +
                      rels.map((r) => \`<tr><td><strong>\${esc(r.tag)}</strong></td><td>\${r.windows}</td><td>\${r.android}</td><td>\${r.ios}</td><td><strong>\${r.total}</strong></td></tr>\`).join('') +
                      '</tbody></table>';
